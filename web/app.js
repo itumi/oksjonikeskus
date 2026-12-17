@@ -508,16 +508,17 @@ async function openItem(key) {
         ${chart(it.history)}
       </div>
       <table class="rounds">
-        <thead><tr><th>Listing</th><th>Published</th><th class="num">Starting price</th><th>Auction</th></tr></thead>
+        <thead><tr><th class="c-n">#</th><th>Published</th><th class="num">Starting price</th><th class="c-delta">Change</th><th>Auction</th></tr></thead>
         <tbody>
           ${it.history.map((h, i) => {
             const prev = it.history[i - 1];
             const d = prev?.price && h.price ? Math.round(100 * (h.price / prev.price - 1)) : null;
             const a = byOkid.get(h.okid);
             return `<tr>
-              <td>${i + 1}</td>
+              <td class="c-n">${i + 1}</td>
               <td>${date(h.date)}</td>
-              <td class="num">${eur(h.price)}${d ? `<span class="delta ${d > 0 ? "up" : ""}">${d > 0 ? "+" : "−"}${Math.abs(d)}%</span>` : ""}</td>
+              <td class="num">${eur(h.price)}</td>
+              <td class="c-delta">${d ? `<span class="delta ${d > 0 ? "up" : ""}">${d > 0 ? "+" : "−"}${Math.abs(d)}%</span>` : ""}</td>
               <td>${h.okid ? `<a href="${OK_BASE}/oksjon/view/?okid=${h.okid}" target="_blank" rel="noopener">${h.okid}</a>` : "—"}
                   ${a ? `<span class="muted">${esc(STATUS[a.status] ?? a.status)}</span>` : ""}</td>
             </tr>`;
