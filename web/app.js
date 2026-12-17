@@ -573,6 +573,10 @@ async function openItem(key) {
   const cur = byOkid.get(it.latest_okid) ?? {};
   const fav = state.favorites.has(key);
   const noticeNo = notice?.notice_no ?? cur.notice_no;
+  // Older listings we never read in full: take the numbers from the notice text.
+  const text = `${cur.description ?? ""} ${notice?.body ?? ""}`;
+  const cadastral = cur.cadastral ?? text.match(/\b\d{5}:\d{3}:\d{4}\b/)?.[0];
+  const regPart = cur.reg_part ?? text.match(/(?:registrios\S*\s+(?:nr\.?\s*)?|kinnistu\S*\s+nr\.?\s*)(\d{3,9})\b/i)?.[1];
   const images = cur.images?.length ? cur.images : it.thumb ? [it.thumb] : [];
 
   drawer.innerHTML = `
@@ -598,10 +602,14 @@ async function openItem(key) {
         ${fact("Bidding", cur.auction_start ? `${dateTime(cur.auction_start)} to ${dateTime(cur.auction_end)}` : null)}
         ${fact("Deposit to bid", cur.deposit != null ? eur(cur.deposit) : null)}
         ${fact("Category", [CATEGORY[it.category], ...(it.tags ?? []).map((t) => KIND_LABEL[t]).filter(Boolean)].join(" · "))}
-        ${fact("Location", [cur.address, cur.city, it.county && `${it.county} maakond`].filter(Boolean).join(", "))}
+        ${fact("Municipality", [cur.city ?? it.city, it.county && `${it.county} maakond`].filter(Boolean).join(", "))}
+        ${linkFact("Address", cur.address, cur.address && mapUrl(cur.address, cur.city ?? it.city), "Show on Google Maps")}
+        ${linkFact("Cadastral code", cadastral, /^[\d:]+$/.test(cadastral) && `https://ky.kataster.ee/ky/${cadastral}/`, "Land parcel map and data, Maa- ja Ruumiamet")}
+        ${linkFact("Land register no.", regPart, regPart && (notice?.case_no ?? it.case_no)
+          && `${OK_BASE}/vara/regosadetailvaade/?regnr=${encodeURIComponent(regPart)}&toimik=${encodeURIComponent(notice?.case_no ?? it.case_no)}`,
+          "Land register extract on oksjonikeskus.ee (sign in there first)")}
         ${fact("Sold by", cur.organizer ?? it.organizer)}
-        ${fact("Cadastral code", cur.cadastral)}
-        ${fact("Court case", notice?.case_no ?? it.case_no)}
+        ${fact("Bailiff case", notice?.case_no ?? it.case_no)}
       </dl>
       <div class="chart">
         <div class="section-title">Starting price per listing</div>
@@ -684,6 +692,18 @@ function showShot(i) {
 
 function fact(label, value) {
   return value ? `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>` : "";
+}
+
+// A fact whose value opens a page elsewhere; without a URL it is plain text.
+function linkFact(label, value, url, title) {
+  if (!value) return "";
+  if (!url) return fact(label, value);
+  return `<div><dt>${esc(label)}</dt><dd><a class="ext" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(title)}">${esc(value)}</a></dd></div>`;
+}
+
+function mapUrl(address, city) {
+  const q = String(address).toLowerCase().includes(String(city ?? "").split(" ")[0].toLowerCase()) ? address : [address, city].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q + ", Estonia")}`;
 }
 
 function chart(history) {
