@@ -57,8 +57,15 @@ the bytes.
 
 ## Use it
 
-Double-click `start.bat` (needs Python). It serves `web/` on
+Online: **https://itumi.github.io/oksjonikeskus-tracker/** (GitHub Pages,
+published from `web/` by `.github/workflows/pages.yml` on every push to `main`).
+
+Locally: double-click `start.bat` (needs Python). It serves `web/` on
 http://localhost:8642 and opens your browser. Create an account the first time.
+
+Sign-up confirmation emails link back to the address the app was opened from;
+that address must be listed in Supabase under Authentication > URL
+Configuration (Site URL / Redirect URLs).
 
 - **Browse**: every listing the site has (ended ones are hidden by default);
   cards or a sortable list; click a category to hide it; filters for status,
