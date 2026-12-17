@@ -1,0 +1,9 @@
+project_id = "ytylhevlsxbpcdmviuvm"
+
+[functions.sweep]
+# Called by pg_cron with a shared secret header instead of a user JWT.
+verify_jwt = false
+
+[functions.crops]
+# Callers must be signed-in app users.
+verify_jwt = true

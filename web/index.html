@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auction Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f4fd1'/%3E%3Cpath d='M7 9h5v5h5v5h5v5h3' stroke='white' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" data-view="browse" aria-label="Auction Tracker, browse">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 9h5v5h5v5h5v5h3"/></svg>
+      <span>Auction Tracker</span>
+    </a>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-view="browse" class="active">Browse</button>
+      <button role="tab" data-view="favorites">Favorites <span class="badge" id="fav-count" hidden></span></button>
+      <button role="tab" data-view="changes">Changes <span class="badge alert" id="change-count" hidden></span></button>
+    </nav>
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+      <input type="search" id="f-q" placeholder="Search titles, places, organizers" aria-label="Search">
+    </label>
+    <div class="account">
+      <button id="notify-btn" class="ghost small" hidden title="Desktop alerts for your favorites while this page is open">Turn on alerts</button>
+      <button id="theme-btn" class="icon-btn" title="Switch light / dark" aria-label="Switch light or dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+      </button>
+      <details class="menu" id="account-menu" hidden>
+        <summary class="icon-btn" aria-label="Account">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.4-3.6 4.2-5.4 7.5-5.4s6.1 1.8 7.5 5.4"/></svg>
+        </summary>
+        <div class="menu-pop">
+          <span class="muted" id="user-email"></span>
+          <button class="ghost small" id="signout-btn">Sign out</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main>
+    <!-- Browse -->
+    <section id="view-browse" class="view active">
+      <aside class="filters" id="filters" aria-label="Filters">
+        <div class="filter-head">
+          <h2>Filters</h2>
+          <button class="link" id="reset-filters">Reset</button>
+        </div>
+        <fieldset class="field">
+          <legend>Status</legend>
+          <div class="checks" id="f-status">
+            <label><input type="checkbox" value="reg" checked><span class="dot reg"></span>Registration open</label>
+            <label><input type="checkbox" value="upcoming" checked><span class="dot upcoming"></span>Upcoming</label>
+            <label><input type="checkbox" value="aktiiv" checked><span class="dot aktiiv"></span>Bidding now</label>
+            <label><input type="checkbox" value="U" checked><span class="dot U"></span>Waiting for new price</label>
+            <label><input type="checkbox" value="offsite" checked><span class="dot offsite"></span>Sold outside auction</label>
+            <label><input type="checkbox" value="gone"><span class="dot gone"></span>Ended</label>
+          </div>
+        </fieldset>
+        <label class="field">
+          <span>County</span>
+          <select id="f-county"><option value="">All of Estonia</option></select>
+        </label>
+        <fieldset class="field">
+          <legend>Starting price</legend>
+          <div class="two">
+            <input type="number" id="f-min" min="0" step="100" inputmode="numeric" placeholder="From €" aria-label="Minimum price">
+            <input type="number" id="f-max" min="0" step="100" inputmode="numeric" placeholder="To €" aria-label="Maximum price">
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Cheaper than first round by</legend>
+          <div class="seg" id="f-drop">
+            <label><input type="radio" name="drop" value="" checked><span>Any</span></label>
+            <label><input type="radio" name="drop" value="10"><span>10%</span></label>
+            <label><input type="radio" name="drop" value="25"><span>25%</span></label>
+            <label><input type="radio" name="drop" value="50"><span>50%</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Times listed</legend>
+          <div class="seg" id="f-rounds">
+            <label><input type="radio" name="rounds" value="" checked><span>Any</span></label>
+            <label><input type="radio" name="rounds" value="2"><span>2+</span></label>
+            <label><input type="radio" name="rounds" value="3"><span>3+</span></label>
+            <label><input type="radio" name="rounds" value="5"><span>5+</span></label>
+          </div>
+        </fieldset>
+      </aside>
+
+      <div class="results">
+        <div class="toolbar">
+          <button class="ghost small only-mobile" id="toggle-filters">Filters</button>
+          <div class="cats" id="f-cat" role="group" aria-label="Categories shown">
+            <button type="button" data-cat="KI" aria-pressed="true">Real estate <b></b></button>
+            <button type="button" data-cat="MS" aria-pressed="true">Vehicles <b></b></button>
+            <button type="button" data-cat="VV" aria-pressed="true">Goods <b></b></button>
+            <button type="button" data-cat="VS" aria-pressed="true">Boats <b></b></button>
+            <button type="button" data-cat="VO" aria-pressed="true">Shares &amp; claims <b></b></button>
+          </div>
+          <div class="toolbar-right">
+            <span id="result-count" class="muted"></span>
+            <select id="f-sort" aria-label="Sort by">
+              <option value="new">Newest first</option>
+              <option value="drop">Biggest price drop</option>
+              <option value="closing">Registration closes soonest</option>
+              <option value="cheap">Cheapest first</option>
+              <option value="dear">Most expensive first</option>
+              <option value="rounds">Listed most times</option>
+            </select>
+            <div class="seg view-switch" role="group" aria-label="Layout">
+              <button type="button" data-layout="grid" aria-pressed="true" title="Cards">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+              </button>
+              <button type="button" data-layout="list" aria-pressed="false" title="List">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="items grid" id="grid"></div>
+        <p class="empty" id="browse-empty" hidden>No items match. Turn a category back on or loosen the filters.</p>
+        <div class="pager"><button class="ghost" id="more-btn" hidden>Show more</button></div>
+      </div>
+    </section>
+
+    <!-- Favorites -->
+    <section id="view-favorites" class="view">
+      <div class="page">
+        <div class="page-head">
+          <h1>Favorites</h1>
+          <p class="muted">An item stays here when it is relisted under a new auction number.</p>
+        </div>
+        <div class="items grid" id="fav-grid"></div>
+        <p class="empty" id="fav-empty" hidden>Nothing followed yet. Star an item in Browse to follow it through every relist.</p>
+      </div>
+    </section>
+
+    <!-- Changes -->
+    <section id="view-changes" class="view">
+      <div class="page narrow">
+        <div class="page-head row">
+          <div>
+            <h1>Changes</h1>
+            <p class="muted">Relists, new prices and status changes of the items you follow.</p>
+          </div>
+          <button class="ghost small" id="mark-seen">Mark all as seen</button>
+        </div>
+        <ol class="feed" id="feed"></ol>
+        <p class="empty" id="feed-empty" hidden>No changes yet. When a followed item is relisted or changes status, it shows up here.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar" id="statusbar"></footer>
+
+  <!-- Item drawer -->
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" tabindex="-1"></aside>
+
+  <!-- Sign in -->
+  <div class="modal-wrap" id="auth" hidden>
+    <form class="modal" id="auth-form">
+      <svg class="modal-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 9h5v5h5v5h5v5h3"/></svg>
+      <h2>Sign in to Auction Tracker</h2>
+      <p class="muted">This is an account for this app only, not your Supabase or GitHub login. Favorites are private to it.</p>
+      <label class="field"><span>Email</span><input type="email" id="auth-email" required autocomplete="email"></label>
+      <label class="field"><span>Password</span><input type="password" id="auth-pass" required minlength="8" autocomplete="current-password"></label>
+      <p class="form-msg" id="auth-msg" role="status"></p>
+      <div class="modal-actions">
+        <button type="submit" class="primary" id="signin-btn">Sign in</button>
+        <button type="button" class="ghost" id="signup-btn">Create account</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

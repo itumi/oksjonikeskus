@@ -1,0 +1,831 @@
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
+import { AT_BASE, OK_BASE, SUPABASE_ANON_KEY, SUPABASE_URL } from "./config.js";
+
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const PAGE = 48;
+const POLL_MS = 5 * 60_000;
+
+const STATUS = {
+  reg: "Registration open",
+  upcoming: "Upcoming",
+  aktiiv: "Bidding now",
+  U: "Waiting for new price",
+  offsite: "Sold outside auction",
+  gone: "Ended",
+};
+const CATEGORY = { KI: "Real estate", MS: "Vehicle", VS: "Boat", VV: "Goods", VO: "Share or claim" };
+const CATS = Object.keys(CATEGORY);
+// Everything oksjonikeskus itself lists; "Ended" ones are only kept here.
+const DEFAULT_STATUS = ["reg", "upcoming", "aktiiv", "U", "offsite"];
+const FILTERS_VERSION = 2; // bump when the default filters change
+const COUNTIES = ["Harju", "Hiiu", "Ida-Viru", "Jõgeva", "Järva", "Lääne", "Lääne-Viru", "Põlva", "Pärnu",
+  "Rapla", "Saare", "Tartu", "Valga", "Viljandi", "Võru"];
+
+const state = {
+  user: null,
+  favorites: new Map(), // item_key -> favorite row
+  seenAt: null,         // events after this are new to the user
+  unseen: new Set(),    // item_keys with unseen events
+  offset: 0,
+  total: 0,
+  loading: false,
+  layout: store("layout") ?? "grid",
+  hiddenCats: new Set(store("hiddenCats") ?? []),
+};
+
+// ------------------------------------------------------------------ helpers
+
+function store(key, value) {
+  try {
+    if (value === undefined) return JSON.parse(localStorage.getItem(key) ?? "null");
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { return null; }
+}
+
+const eur = (n) => n == null ? "—" : new Intl.NumberFormat("et-EE", {
+  style: "currency", currency: "EUR", maximumFractionDigits: 0,
+}).format(Number(n));
+const date = (d) => d ? new Date(d).toLocaleDateString("et-EE", { day: "numeric", month: "numeric", year: "numeric" }) : "—";
+const dateTime = (d) => d ? new Date(d).toLocaleString("et-EE", {
+  day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
+}) : "—";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const big = (url) => url.replace(/(\.[a-z0-9]+)$/i, "_1280x960$1");
+
+function ago(d) {
+  const s = (Date.now() - new Date(d)) / 1000;
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+function until(d) {
+  const s = (new Date(d) - Date.now()) / 1000;
+  if (s <= 0) return null;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min`;
+  if (s < 86400 * 2) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86400)} days`;
+}
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), 2600);
+}
+
+const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg>`;
+const NO_PHOTO = `<div class="none"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></div>`;
+const ARROW = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+
+// ------------------------------------------------------------------ photos
+// oksjonikeskus pads every photo with white or black bars baked into the file.
+// The sweep measures the real picture area (box = [x0, y0, x1, y1] as fractions);
+// here the image is scaled so that area fills the frame ("cover") or fits in it ("contain").
+
+function photo(url, box, mode = "cover", cls = "") {
+  if (!url) return `<div class="photo ${cls}">${NO_PHOTO}</div>`;
+  const data = box ? ` data-box="${box.join(",")}"` : "";
+  return `<div class="photo ${cls}"><img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-mode="${mode}"${data}></div>`;
+}
+
+function fit(img) {
+  const frame = img.parentElement;
+  const A = img.naturalWidth / img.naturalHeight || 4 / 3;
+  const r = frame.clientWidth / frame.clientHeight || 4 / 3;
+  const box = img.dataset.box ? img.dataset.box.split(",").map(Number) : null;
+  if (!box) {
+    img.style.cssText = `object-fit:${img.dataset.mode}`;
+    img.classList.add("ready");
+    return;
+  }
+  // Trim a hair more so JPEG fringes at the bar edge never show.
+  const [x0, y0, x1, y1] = [box[0] + 0.004, box[1] + 0.004, box[2] - 0.004, box[3] - 0.004];
+  const cw = x1 - x0, ch = y1 - y0;
+  const a = (cw * A) / ch; // aspect of the real picture
+  // Fill the frame only if that keeps most of the picture; else show it whole on the theme backdrop.
+  const cover = img.dataset.mode === "cover" && Math.min(a, r) / Math.max(a, r) > 0.8;
+  const widthFit = cover ? a < r : a > r;
+  let W, H; // image size in % of the frame
+  if (widthFit) { W = 100 / cw; H = (W * r) / A; } else { H = 100 / ch; W = (H * A) / r; }
+  // clip-path hides the baked-in bars where they would still show beside a contained picture.
+  img.style.cssText = `object-fit:fill;inset:auto;max-width:none;width:${W}%;height:${H}%;` +
+    `left:${50 - ((x0 + x1) / 2) * W}%;top:${50 - ((y0 + y1) / 2) * H}%;` +
+    `clip-path:inset(${y0 * 100}% ${(1 - x1) * 100}% ${(1 - y1) * 100}% ${x0 * 100}%)`;
+  img.classList.add("ready");
+}
+
+document.addEventListener("load", (e) => {
+  if (e.target.tagName === "IMG" && e.target.dataset.mode) fit(e.target);
+}, true);
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img.tagName !== "IMG" || !img.dataset.mode) return;
+  if (img.dataset.fallback) { // large version missing: use the small one
+    const src = img.dataset.fallback;
+    delete img.dataset.fallback;
+    img.src = src;
+    return;
+  }
+  img.replaceWith(document.createRange().createContextualFragment(NO_PHOTO));
+}, true);
+
+// ------------------------------------------------------------------ theme
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  store("theme", t);
+}
+applyTheme(store("theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("#theme-btn").addEventListener("click", () =>
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+// ------------------------------------------------------------------ auth
+
+async function initAuth() {
+  const { data } = await db.auth.getSession();
+  db.auth.onAuthStateChange((_e, session) => {
+    const was = state.user?.id;
+    state.user = session?.user ?? null;
+    if (state.user?.id !== was) onUser();
+  });
+  state.user = data.session?.user ?? null;
+  onUser();
+}
+
+async function onUser() {
+  $("#auth").hidden = !!state.user;
+  $("#account-menu").hidden = !state.user;
+  $("#user-email").textContent = state.user?.email ?? "";
+  if (!state.user) return;
+  await loadProfile();
+  await loadFavorites();
+  await refreshChanges();
+  await Promise.all([loadResults(true), loadStatus()]);
+  setupAlerts();
+}
+
+$("#auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("#auth-msg");
+  msg.className = "form-msg";
+  msg.textContent = "Signing in…";
+  const { error } = await db.auth.signInWithPassword({ email: $("#auth-email").value, password: $("#auth-pass").value });
+  msg.textContent = error ? error.message : "";
+});
+$("#signup-btn").addEventListener("click", async () => {
+  const msg = $("#auth-msg");
+  const email = $("#auth-email").value;
+  const password = $("#auth-pass").value;
+  msg.className = "form-msg";
+  if (!email || password.length < 8) {
+    msg.textContent = "Enter your email and a password of at least 8 characters.";
+    return;
+  }
+  // The confirmation link leads back to wherever the app is running
+  // (it must be in Supabase's Auth > URL Configuration allow list).
+  const { data, error } = await db.auth.signUp({
+    email, password, options: { emailRedirectTo: location.origin + location.pathname },
+  });
+  if (error) msg.textContent = error.message;
+  else if (!data.session) {
+    msg.className = "form-msg ok";
+    msg.textContent = "Account created. Open the confirmation email, then sign in here.";
+  }
+});
+$("#signout-btn").addEventListener("click", () => db.auth.signOut());
+
+// ------------------------------------------------------------------ favorites & profile
+
+async function loadProfile() {
+  let { data } = await db.from("ok_profiles").select("events_seen_at").maybeSingle();
+  if (!data) ({ data } = await db.from("ok_profiles").insert({}).select("events_seen_at").single());
+  state.seenAt = data?.events_seen_at ?? new Date().toISOString();
+}
+
+async function loadFavorites() {
+  const { data, error } = await db.from("ok_favorites").select("item_key, created_at, note");
+  if (error) return toast(error.message);
+  state.favorites = new Map(data.map((f) => [f.item_key, f]));
+  updateFavCount();
+}
+
+function updateFavCount() {
+  const b = $("#fav-count");
+  b.textContent = state.favorites.size;
+  b.hidden = state.favorites.size === 0;
+}
+
+async function toggleFavorite(key) {
+  if (state.favorites.has(key)) {
+    const { error } = await db.from("ok_favorites").delete().eq("item_key", key);
+    if (error) return toast(error.message);
+    state.favorites.delete(key);
+    toast("Stopped following");
+  } else {
+    const { data, error } = await db.from("ok_favorites").insert({ item_key: key }).select().single();
+    if (error) return toast(error.message);
+    state.favorites.set(key, data);
+    toast("Following, including future relists");
+  }
+  updateFavCount();
+  const on = state.favorites.has(key);
+  $$(`.star[data-key="${CSS.escape(key)}"]`).forEach((b) => {
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on);
+  });
+  $$(`[data-fav="${CSS.escape(key)}"]`).forEach((b) => (b.textContent = on ? "Following" : "Follow"));
+  if ($("#view-favorites").classList.contains("active")) renderFavorites();
+}
+
+// ------------------------------------------------------------------ filters
+
+function readFilters() {
+  return {
+    v: FILTERS_VERSION,
+    q: $("#f-q").value.trim().toLowerCase(),
+    status: $$("#f-status input:checked").map((i) => i.value),
+    county: $("#f-county").value,
+    min: $("#f-min").value,
+    max: $("#f-max").value,
+    drop: $("#f-drop input:checked")?.value ?? "",
+    rounds: $("#f-rounds input:checked")?.value ?? "",
+    sort: $("#f-sort").value,
+  };
+}
+
+function restoreFilters() {
+  const f = store("filters");
+  if (f) {
+    $("#f-q").value = f.q ?? "";
+    // Saved before the defaults changed: keep everything but the status choice.
+    if (f.v === FILTERS_VERSION) $$("#f-status input").forEach((i) => (i.checked = f.status?.includes(i.value) ?? i.checked));
+    $("#f-county").value = f.county ?? "";
+    $("#f-min").value = f.min ?? "";
+    $("#f-max").value = f.max ?? "";
+    $$("#f-drop input").forEach((i) => (i.checked = i.value === (f.drop ?? "")));
+    $$("#f-rounds input").forEach((i) => (i.checked = i.value === (f.rounds ?? "")));
+    $("#f-sort").value = f.sort ?? "new";
+  }
+  $$("#f-cat button").forEach((b) => b.setAttribute("aria-pressed", !state.hiddenCats.has(b.dataset.cat)));
+  setLayout(state.layout);
+}
+
+function applyFilters(q, f, { cats = true } = {}) {
+  if (f.status.length) q = q.in("status", f.status);
+  if (cats && state.hiddenCats.size) {
+    q = q.or(`category.is.null,category.not.in.(${[...state.hiddenCats].join(",")})`);
+  }
+  if (f.county) q = q.eq("county", f.county);
+  if (f.min) q = q.gte("last_price", Number(f.min));
+  if (f.max) q = q.lte("last_price", Number(f.max));
+  if (f.drop) q = q.gte("drop_pct", Number(f.drop));
+  if (f.rounds) q = q.gte("rounds", Number(f.rounds));
+  if (f.q) {
+    for (const word of f.q.split(/\s+/).slice(0, 5)) {
+      const w = word.replace(/[%_,()*]/g, "");
+      if (w) q = q.ilike("search", `%${w}%`);
+    }
+  }
+  return q;
+}
+
+function sorted(q, sort) {
+  switch (sort) {
+    case "drop": return q.order("drop_pct", { ascending: false, nullsFirst: false }).order("latest_okid", { ascending: false });
+    case "closing": return q.gte("reg_end", new Date().toISOString()).order("reg_end", { ascending: true });
+    case "cheap": return q.order("last_price", { ascending: true, nullsFirst: false });
+    case "dear": return q.order("last_price", { ascending: false, nullsFirst: false });
+    case "rounds": return q.order("rounds", { ascending: false }).order("drop_pct", { ascending: false, nullsFirst: false });
+    default: return q.order("last_pub", { ascending: false, nullsFirst: false }).order("latest_okid", { ascending: false });
+  }
+}
+
+// ------------------------------------------------------------------ browse
+
+async function loadResults(reset) {
+  if (!state.user) return;
+  if (state.loading && !reset) return;
+  const ticket = (loadResults.ticket = (loadResults.ticket ?? 0) + 1);
+  state.loading = true;
+  if (reset) state.offset = 0;
+  const f = readFilters();
+  store("filters", f);
+  const q = sorted(applyFilters(db.from("ok_items").select("*", { count: "exact" }), f), f.sort);
+  const { data, count, error } = await q.range(state.offset, state.offset + PAGE - 1);
+  if (ticket !== loadResults.ticket) return; // a newer request replaced this one
+  state.loading = false;
+  if (error) {
+    $("#result-count").textContent = error.message;
+    return;
+  }
+  state.total = count ?? 0;
+  const box = $("#grid");
+  if (reset) box.innerHTML = state.layout === "list" ? listHead(f.sort) : "";
+  box.insertAdjacentHTML("beforeend", data.map(state.layout === "list" ? row : card).join(""));
+  state.offset += data.length;
+  $("#result-count").textContent = `${state.total.toLocaleString("et-EE")} ${state.total === 1 ? "item" : "items"}`;
+  $("#more-btn").hidden = state.offset >= state.total;
+  $("#browse-empty").hidden = state.total > 0;
+  box.hidden = state.total === 0;
+  if (reset) loadCatCounts(f);
+}
+
+async function loadCatCounts(f) {
+  const counts = await Promise.all(CATS.map((c) =>
+    applyFilters(db.from("ok_items").select("item_key", { count: "exact", head: true }), f, { cats: false })
+      .eq("category", c).then((r) => r.count)));
+  CATS.forEach((c, i) => {
+    const b = $(`#f-cat [data-cat="${c}"] b`);
+    if (b) b.textContent = counts[i] == null ? "" : counts[i].toLocaleString("et-EE");
+  });
+}
+
+function ladder(history) {
+  const prices = (history ?? []).map((h) => Number(h.price)).filter((p) => p > 0);
+  if (!prices.length) return "";
+  const max = Math.max(...prices);
+  const shown = prices.slice(-12);
+  const flat = shown.length < 2 || shown[shown.length - 1] >= shown[0];
+  return `<span class="ladder ${flat ? "flat" : ""}" aria-hidden="true">${
+    shown.map((p) => `<i style="height:${Math.max(12, Math.round((100 * p) / max))}%"></i>`).join("")}</span>`;
+}
+
+function dropText(it) {
+  if (!(it.rounds > 1)) return "First listing";
+  if (it.drop_pct > 0) return `<span class="pct">−${Math.round(it.drop_pct)}%</span> in ${it.rounds} listings`;
+  return `Listed ${it.rounds} times`;
+}
+
+// The next date that matters for an item, as [label, time].
+function nextDate(it) {
+  if (it.status === "reg") return ["Registration closes", it.reg_end];
+  if (it.status === "aktiiv") return ["Bidding ends", it.auction_end];
+  if (it.status === "upcoming") {
+    if (it.reg_start && until(it.reg_start)) return ["Registration opens", it.reg_start];
+    return ["Registration closed, bidding starts", it.auction_start];
+  }
+  return [null, null];
+}
+
+function deadline(it) {
+  if (it.status === "upcoming") {
+    const [label, at] = nextDate(it);
+    return at && until(at) ? `${label} in ${until(at)}` : "";
+  }
+  if (it.status === "reg" && it.reg_end && until(it.reg_end)) return `Registration closes in ${until(it.reg_end)}`;
+  if (it.status === "aktiiv" && it.auction_end && until(it.auction_end)) return `Bidding ends in ${until(it.auction_end)}`;
+  return "";
+}
+
+const where = (it) => [it.city, it.county && !String(it.city ?? "").includes(it.county) ? `${it.county} maakond` : null]
+  .filter(Boolean).join(", ");
+
+function starBtn(it) {
+  const fav = state.favorites.has(it.item_key);
+  return `<button class="star ${fav ? "on" : ""}" data-key="${esc(it.item_key)}" aria-pressed="${fav}" aria-label="Follow">${STAR}</button>`;
+}
+
+function card(it) {
+  const when = deadline(it);
+  return `
+  <article class="card" data-key="${esc(it.item_key)}" tabindex="0">
+    ${photo(it.thumb, it.thumb_crop)}
+    <span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span>
+    ${starBtn(it)}
+    ${state.unseen.has(it.item_key) ? `<span class="changed">Changed</span>` : ""}
+    <div class="body">
+      <div class="title">${esc(it.title)}</div>
+      <div class="where">${esc(where(it) || CATEGORY[it.category] || "")}</div>
+      ${when ? `<div class="when">${esc(when)}</div>` : ""}
+      <div class="foot">
+        <div>
+          <div class="price">${eur(it.last_price)}</div>
+          <div class="was">${it.rounds > 1 && it.drop_pct > 0 ? `<s>${eur(it.first_price)}</s> ` : ""}${dropText(it)}</div>
+        </div>
+        ${it.rounds > 1 ? ladder(it.history) : ""}
+      </div>
+    </div>
+  </article>`;
+}
+
+function listHead(sort) {
+  const h = (label, key, cls = "") => `<button data-sort="${key}" class="${cls} ${sort === key || (key === "cheap" && sort === "dear") ? "on" : ""}">${label}${
+    key === "cheap" ? (sort === "cheap" ? " ↑" : sort === "dear" ? " ↓" : "") : ""}</button>`;
+  return `<div class="list-head">
+    <span></span><span></span>
+    ${h("Item", "new")}
+    <span class="c-status">Status</span>
+    ${h("Price history", "drop")}
+    ${h("Starting price", "cheap", "num")}
+    ${h("Closes", "closing")}
+  </div>`;
+}
+
+function row(it) {
+  const end = nextDate(it)[1];
+  return `
+  <div class="row-item" data-key="${esc(it.item_key)}" tabindex="0">
+    <div class="c-star">${starBtn(it)}</div>
+    ${photo(it.thumb, it.thumb_crop)}
+    <div class="c-title">
+      <div class="title">${esc(it.title)}${state.unseen.has(it.item_key) ? `<span class="changed">Changed</span>` : ""}</div>
+      <div class="where">${esc(where(it) || CATEGORY[it.category] || "")}</div>
+    </div>
+    <div class="c-status"><span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span></div>
+    <div class="c-ladder ladder-cell">${it.rounds > 1 ? ladder(it.history) : ""}<span>${dropText(it)}</span></div>
+    <div class="c-price num"><div class="price">${eur(it.last_price)}</div>${it.rounds > 1 && it.drop_pct > 0 ? `<div class="was"><s>${eur(it.first_price)}</s></div>` : ""}</div>
+    <div class="c-when">${end && until(end) ? `<span class="when">in ${until(end)}</span><div class="was">${date(end)}</div>` : `<span class="muted">—</span>`}</div>
+  </div>`;
+}
+
+function setLayout(layout) {
+  state.layout = layout;
+  store("layout", layout);
+  $$(".view-switch button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.layout === layout));
+  $$(".items").forEach((el) => { el.classList.toggle("grid", layout === "grid"); el.classList.toggle("list", layout === "list"); });
+}
+
+// ------------------------------------------------------------------ item drawer
+
+async function openItem(key) {
+  const drawer = $("#drawer");
+  drawer.innerHTML = `<div class="drawer-top"><span class="spacer"></span><button class="ghost small" data-close>Close</button></div><div class="drawer-body"><p class="muted">Loading…</p></div>`;
+  drawer.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  $("#scrim").hidden = false;
+  drawer.focus();
+
+  const { data: it } = await db.from("ok_items").select("*").eq("item_key", key).maybeSingle();
+  if (!it) {
+    $(".drawer-body", drawer).innerHTML = `<p class="muted">This item is no longer in the database.</p>`;
+    return;
+  }
+  const okids = it.history.map((h) => h.okid).filter(Boolean);
+  const [{ data: auctions }, { data: notice }] = await Promise.all([
+    db.from("ok_auctions").select("okid,status,images,crops,deposit,reg_start,reg_end,auction_start,auction_end,organizer,city,address,cadastral,reg_part,notice_no,price,list_price,first_seen,description").in("okid", okids),
+    db.from("ok_notices").select("body,notice_no,case_no").eq("okid", it.latest_okid).maybeSingle(),
+  ]);
+  const byOkid = new Map((auctions ?? []).map((a) => [a.okid, a]));
+  const cur = byOkid.get(it.latest_okid) ?? {};
+  const fav = state.favorites.has(key);
+  const noticeNo = notice?.notice_no ?? cur.notice_no;
+  const images = cur.images?.length ? cur.images : it.thumb ? [it.thumb] : [];
+
+  drawer.innerHTML = `
+    <div class="drawer-top">
+      <span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span>
+      <span class="spacer"></span>
+      <button class="ghost small" data-fav="${esc(key)}">${fav ? "Following" : "Follow"}</button>
+      <button class="ghost small" data-close>Close</button>
+    </div>
+    <div class="drawer-body">
+      ${images.length ? gallery(images, cur.crops ?? {}) : ""}
+      <div>
+        <h2>${esc(it.title)}</h2>
+        <div class="headline">
+          <span class="price">${eur(it.last_price)}</span>
+          <span class="was">${it.rounds > 1 && it.drop_pct > 0 ? `<s>${eur(it.first_price)}</s> ` : ""}${dropText(it)}</span>
+        </div>
+        ${deadline(it) ? `<div class="when" style="margin-top:4px">${esc(deadline(it))}</div>` : ""}
+      </div>
+      <dl class="facts">
+        ${fact("Registration", it.status === "reg" || it.status === "upcoming"
+          ? `${dateTime(cur.reg_start ?? it.reg_start)} to ${dateTime(cur.reg_end ?? it.reg_end)}` : null)}
+        ${fact("Bidding", cur.auction_start ? `${dateTime(cur.auction_start)} to ${dateTime(cur.auction_end)}` : null)}
+        ${fact("Deposit to bid", cur.deposit != null ? eur(cur.deposit) : null)}
+        ${fact("Category", CATEGORY[it.category])}
+        ${fact("Location", [cur.address, cur.city, it.county && `${it.county} maakond`].filter(Boolean).join(", "))}
+        ${fact("Sold by", cur.organizer ?? it.organizer)}
+        ${fact("Cadastral code", cur.cadastral)}
+        ${fact("Court case", notice?.case_no ?? it.case_no)}
+      </dl>
+      <div class="chart">
+        <div class="section-title">Starting price per listing</div>
+        ${chart(it.history)}
+      </div>
+      <table class="rounds">
+        <thead><tr><th>Listing</th><th>Published</th><th class="num">Starting price</th><th>Auction</th></tr></thead>
+        <tbody>
+          ${it.history.map((h, i) => {
+            const prev = it.history[i - 1];
+            const d = prev?.price && h.price ? Math.round(100 * (h.price / prev.price - 1)) : null;
+            const a = byOkid.get(h.okid);
+            return `<tr>
+              <td>${i + 1}</td>
+              <td>${date(h.date)}</td>
+              <td class="num">${eur(h.price)}${d ? `<span class="delta ${d > 0 ? "up" : ""}">${d > 0 ? "+" : "−"}${Math.abs(d)}%</span>` : ""}</td>
+              <td>${h.okid ? `<a href="${OK_BASE}/oksjon/view/?okid=${h.okid}" target="_blank" rel="noopener">${h.okid}</a>` : "—"}
+                  ${a ? `<span class="muted">${esc(STATUS[a.status] ?? a.status)}</span>` : ""}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+      ${notice?.body || cur.description ? `<div><div class="section-title">Official notice</div><div class="notice-text">${esc(notice?.body || cur.description)}</div></div>` : ""}
+      <div class="links">
+        <a class="ghost small" href="${OK_BASE}/oksjon/view/?okid=${it.latest_okid}" target="_blank" rel="noopener">Open on oksjonikeskus.ee</a>
+        ${noticeNo ? `<a class="ghost small" href="${AT_BASE}/avalik/teadaanne?teate_number=${noticeNo}" target="_blank" rel="noopener">Open official notice</a>` : ""}
+      </div>
+    </div>`;
+
+  // Photos not measured yet: measure them now, then re-fit.
+  if (cur.okid && images.some((u) => !(u in (cur.crops ?? {})))) {
+    const { data: crops } = await db.functions.invoke("crops", { body: { okid: cur.okid } });
+    if (crops && drawer.classList.contains("open")) {
+      gallery.crops = crops;
+      $$("#drawer img[data-src0]").forEach((img) => {
+        const box = crops[img.dataset.src0];
+        if (box) { img.dataset.box = box.join(","); if (img.complete && img.naturalWidth) fit(img); }
+      });
+    }
+  }
+}
+
+function gallery(images, crops) {
+  gallery.images = images;
+  gallery.crops = crops;
+  gallery.i = 0;
+  const box = (u) => crops[u] ? ` data-box="${crops[u].join(",")}"` : "";
+  return `<div>
+    <div class="photo stage" id="stage">
+      <img src="${esc(big(images[0]))}" data-fallback="${esc(images[0])}" data-src0="${esc(images[0])}" data-mode="contain"${box(images[0])} alt="" referrerpolicy="no-referrer">
+      ${images.length > 1 ? `
+        <button class="nav prev" data-step="-1" aria-label="Previous photo">${ARROW("M15 5l-7 7 7 7")}</button>
+        <button class="nav next" data-step="1" aria-label="Next photo">${ARROW("M9 5l7 7-7 7")}</button>
+        <span class="count" id="stage-count">1 / ${images.length}</span>` : ""}
+    </div>
+    ${images.length > 1 ? `<div class="strip">${images.map((u, i) => `
+      <button data-shot="${i}" class="${i === 0 ? "on" : ""}" aria-label="Photo ${i + 1}">
+        <div class="photo"><img src="${esc(u)}" data-src0="${esc(u)}" data-mode="cover"${box(u)} alt="" loading="lazy" referrerpolicy="no-referrer"></div>
+      </button>`).join("")}</div>` : ""}
+  </div>`;
+}
+
+function showShot(i) {
+  const n = gallery.images.length;
+  gallery.i = (i + n) % n;
+  const u = gallery.images[gallery.i];
+  const old = $("#stage img");
+  const img = document.createElement("img");
+  Object.assign(img.dataset, { fallback: u, src0: u, mode: "contain" });
+  if (gallery.crops[u]) img.dataset.box = gallery.crops[u].join(",");
+  img.alt = "";
+  img.referrerPolicy = "no-referrer";
+  old.replaceWith(img);
+  img.src = big(u);
+  $("#stage-count").textContent = `${gallery.i + 1} / ${n}`;
+  $$(".strip button").forEach((b, k) => b.classList.toggle("on", k === gallery.i));
+  $(`.strip [data-shot="${gallery.i}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function fact(label, value) {
+  return value ? `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>` : "";
+}
+
+function chart(history) {
+  const pts = history.filter((h) => h.price != null && h.date);
+  if (pts.length < 2) return `<p class="muted">Listed once so far${pts[0] ? `, at ${eur(pts[0].price)} on ${date(pts[0].date)}` : ""}. When it is relisted, the new price shows up here.</p>`;
+  const W = 640, H = 190, L = 70, R = 18, T = 14, B = 28;
+  const xs = pts.map((p) => new Date(p.date).getTime());
+  const ys = pts.map((p) => Number(p.price));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const yMax = Math.max(...ys) * 1.1;
+  const X = (t) => L + (x1 === x0 ? 0.5 : (t - x0) / (x1 - x0)) * (W - L - R);
+  const Y = (v) => T + (1 - v / yMax) * (H - T - B);
+  // A listing's price holds until the next listing: draw steps, not slopes.
+  let d = `M${X(xs[0])},${Y(ys[0])}`;
+  for (let i = 1; i < pts.length; i++) d += ` H${X(xs[i])} V${Y(ys[i])}`;
+  const area = `${d} V${Y(0)} H${X(xs[0])} Z`;
+  const ticks = [0, Math.max(...ys) / 2, Math.max(...ys)];
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Starting price per listing">
+    ${ticks.map((v) => `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${eur(v)}</text>`).join("")}
+    <path class="area" d="${area}"/>
+    <path class="line" d="${d}"/>
+    ${pts.map((p, i) => `<circle class="pt ${i === pts.length - 1 ? "now" : ""}" cx="${X(xs[i])}" cy="${Y(ys[i])}" r="4.5"><title>${date(p.date)}: ${eur(p.price)}</title></circle>`).join("")}
+    <text x="${X(xs[0])}" y="${H - 8}" text-anchor="start">${date(pts[0].date)}</text>
+    <text x="${X(xs[xs.length - 1])}" y="${H - 8}" text-anchor="end">${date(pts[pts.length - 1].date)}</text>
+  </svg>`;
+}
+
+function closeDrawer() {
+  $("#drawer").classList.remove("open");
+  $("#drawer").setAttribute("aria-hidden", "true");
+  $("#scrim").hidden = true;
+}
+
+// ------------------------------------------------------------------ favorites view
+
+async function renderFavorites() {
+  const keys = [...state.favorites.keys()];
+  $("#fav-empty").hidden = keys.length > 0;
+  const box = $("#fav-grid");
+  if (!keys.length) return (box.innerHTML = "");
+  const { data } = await db.from("ok_items").select("*").in("item_key", keys);
+  const order = { aktiiv: 0, reg: 1, upcoming: 2, U: 3, offsite: 4, gone: 5 };
+  data.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) ||
+    String(a.reg_end ?? "9").localeCompare(String(b.reg_end ?? "9")));
+  box.innerHTML = state.layout === "list"
+    ? `<div class="list-head"><span></span><span></span><span>Item</span><span class="c-status">Status</span><span>Price history</span><span class="num">Starting price</span><span>Closes</span></div>${data.map(row).join("")}`
+    : data.map(card).join("");
+}
+
+// ------------------------------------------------------------------ changes & alerts
+
+async function fetchEvents(since) {
+  const keys = [...state.favorites.keys()];
+  if (!keys.length) return [];
+  let q = db.from("ok_events").select("*").in("item_key", keys).order("created_at", { ascending: false }).limit(200);
+  if (since) q = q.gt("created_at", since);
+  const { data } = await q;
+  return data ?? [];
+}
+
+function describe(e) {
+  if (e.kind === "relisted") {
+    const d = e.old_value && e.new_value ? Math.round(100 * (Number(e.new_value) / Number(e.old_value) - 1)) : null;
+    return { ico: "↻", down: d < 0, text: `Relisted: ${eur(e.old_value)} → ${eur(e.new_value)}${d ? ` (${d > 0 ? "+" : "−"}${Math.abs(d)}%)` : ""}` };
+  }
+  if (e.kind === "price") return { ico: "€", down: Number(e.new_value) < Number(e.old_value), text: `New price: ${eur(e.old_value)} → ${eur(e.new_value)}` };
+  return { ico: e.new_value === "aktiiv" ? "!" : "•", down: false, text: `${STATUS[e.old_value] ?? e.old_value} → ${STATUS[e.new_value] ?? e.new_value}` };
+}
+
+async function refreshChanges() {
+  const events = await fetchEvents(null);
+  const unseen = events.filter((e) => e.created_at > state.seenAt);
+  state.unseen = new Set(unseen.map((e) => e.item_key));
+  const b = $("#change-count");
+  b.textContent = unseen.length;
+  b.hidden = unseen.length === 0;
+  const keys = [...new Set(events.map((e) => e.item_key))];
+  const titles = new Map();
+  if (keys.length) {
+    const { data } = await db.from("ok_items").select("item_key,title").in("item_key", keys);
+    (data ?? []).forEach((r) => titles.set(r.item_key, r.title));
+  }
+  $("#feed-empty").hidden = events.length > 0;
+  $("#feed").innerHTML = events.map((e) => {
+    const d = describe(e);
+    return `<li data-key="${esc(e.item_key)}" class="${e.created_at > state.seenAt ? "unseen" : ""}">
+      <span class="ico ${d.down ? "down" : ""}">${d.ico}</span>
+      <div><div class="what">${esc(titles.get(e.item_key) ?? e.item_key)}</div>
+      <div>${esc(d.text)}</div><div class="ago">${ago(e.created_at)}</div></div>
+    </li>`;
+  }).join("");
+  return events;
+}
+
+$("#mark-seen").addEventListener("click", async () => {
+  state.seenAt = new Date().toISOString();
+  await db.from("ok_profiles").update({ events_seen_at: state.seenAt }).eq("user_id", state.user.id);
+  await refreshChanges();
+  $$(".changed").forEach((el) => el.remove());
+  toast("All changes marked as seen");
+});
+
+function setupAlerts() {
+  const btn = $("#notify-btn");
+  if ("Notification" in window) {
+    btn.hidden = Notification.permission === "granted";
+    btn.onclick = async () => {
+      const p = await Notification.requestPermission();
+      btn.hidden = p === "granted";
+      if (p === "granted") toast("Alerts are on while this page is open");
+    };
+  }
+  clearInterval(setupAlerts.timer);
+  setupAlerts.timer = setInterval(pollAlerts, POLL_MS);
+}
+
+function alerted(id) {
+  const s = store("alerted") ?? [];
+  if (s.includes(id)) return true;
+  s.push(id);
+  store("alerted", s.slice(-500));
+  return false;
+}
+
+async function pollAlerts() {
+  if (!state.user) return;
+  const since = new Date(Date.now() - 2 * 86400_000).toISOString();
+  const events = await fetchEvents(since);
+  await refreshChanges();
+  loadStatus();
+  if (!("Notification" in window) || Notification.permission !== "granted" || !state.favorites.size) return;
+  const { data } = await db.from("ok_items").select("item_key,title,status,reg_end").in("item_key", [...state.favorites.keys()]);
+  const titles = new Map((data ?? []).map((r) => [r.item_key, r]));
+  for (const it of data ?? []) {
+    if (it.status !== "reg" || !it.reg_end) continue;
+    const left = new Date(it.reg_end) - Date.now();
+    if (left > 0 && left < 24 * 3600_000 && !alerted(`deadline:${it.item_key}:${it.reg_end}`)) {
+      notify(it.item_key, "Registration closes soon", `${it.title}: closes in ${until(it.reg_end)}`);
+    }
+  }
+  for (const e of events.reverse()) {
+    if (alerted(`event:${e.id}`)) continue;
+    notify(e.item_key, titles.get(e.item_key)?.title ?? "A followed item changed", describe(e).text);
+  }
+}
+
+function notify(key, title, body) {
+  const n = new Notification(title, { body, tag: key });
+  n.onclick = () => { window.focus(); openItem(key); };
+}
+
+async function loadStatus() {
+  const { data } = await db.rpc("ok_status");
+  if (!data) return;
+  const parts = [
+    data.last_sweep_at ? `Site checked ${ago(data.last_sweep_at)}` : "Waiting for the first site check",
+    ...(data.listed != null ? [`${Number(data.listed).toLocaleString("et-EE")} listings`] : []),
+    `${Number(data.open).toLocaleString("et-EE")} open for registration or bidding`,
+  ];
+  if (data.jobs_left > 0) parts.push(`Collecting price history: ${Number(data.jobs_left).toLocaleString("et-EE")} pages to read`);
+  $("#statusbar").innerHTML = parts.map((p) => `<span>${esc(p)}</span>`).join("") +
+    (data.errors > 0 ? `<span class="warn">${data.errors} errors in the last check</span>` : "");
+}
+
+// ------------------------------------------------------------------ wiring
+
+function showView(name) {
+  $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
+  if (name === "favorites") renderFavorites();
+  if (name === "changes") refreshChanges();
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const viewLink = t.closest("[data-view]");
+  if (viewLink) { e.preventDefault(); showView(viewLink.dataset.view); return; }
+  const star = t.closest(".star");
+  if (star) { e.stopPropagation(); toggleFavorite(star.dataset.key); return; }
+  const favBtn = t.closest("[data-fav]");
+  if (favBtn) { toggleFavorite(favBtn.dataset.fav); return; }
+  const step = t.closest("[data-step]");
+  if (step) { showShot(gallery.i + Number(step.dataset.step)); return; }
+  const shot = t.closest("[data-shot]");
+  if (shot) { showShot(Number(shot.dataset.shot)); return; }
+  if (t.closest("[data-close]") || t.id === "scrim") { closeDrawer(); $("#filters").classList.remove("open"); return; }
+  const sortBtn = t.closest(".list-head [data-sort]");
+  if (sortBtn) {
+    const cur = $("#f-sort").value;
+    $("#f-sort").value = sortBtn.dataset.sort === "cheap" && cur === "cheap" ? "dear" : sortBtn.dataset.sort;
+    loadResults(true);
+    return;
+  }
+  const cat = t.closest("#f-cat [data-cat]");
+  if (cat) {
+    const c = cat.dataset.cat;
+    if (state.hiddenCats.has(c)) state.hiddenCats.delete(c); else state.hiddenCats.add(c);
+    cat.setAttribute("aria-pressed", !state.hiddenCats.has(c));
+    store("hiddenCats", [...state.hiddenCats]);
+    loadResults(true);
+    return;
+  }
+  const lay = t.closest("[data-layout]");
+  if (lay) {
+    setLayout(lay.dataset.layout);
+    loadResults(true);
+    if ($("#view-favorites").classList.contains("active")) renderFavorites();
+    return;
+  }
+  const item = t.closest(".card, .row-item, .feed li");
+  if (item?.dataset.key) openItem(item.dataset.key);
+});
+
+document.addEventListener("keydown", (e) => {
+  const open = $("#drawer").classList.contains("open");
+  if (e.key === "Escape") { closeDrawer(); $("#filters").classList.remove("open"); }
+  if (open && gallery.images?.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft") && e.target.tagName !== "INPUT") {
+    showShot(gallery.i + (e.key === "ArrowRight" ? 1 : -1));
+  }
+  if (e.key === "Enter" && e.target.dataset?.key && e.target.matches(".card, .row-item")) openItem(e.target.dataset.key);
+  if (e.key === "/" && !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) { e.preventDefault(); $("#f-q").focus(); }
+});
+
+let debounce;
+const onFilter = () => { clearTimeout(debounce); debounce = setTimeout(() => loadResults(true), 280); };
+$("#filters").addEventListener("input", onFilter);
+$("#f-q").addEventListener("input", onFilter);
+$("#f-sort").addEventListener("change", () => loadResults(true));
+$("#f-q").addEventListener("keydown", (e) => { if (e.key === "Enter") showView("browse"); });
+$("#reset-filters").addEventListener("click", () => {
+  $("#f-q").value = "";
+  $$("#f-status input").forEach((i) => (i.checked = DEFAULT_STATUS.includes(i.value)));
+  ["#f-county", "#f-min", "#f-max"].forEach((s) => ($(s).value = ""));
+  $$("#f-drop input, #f-rounds input").forEach((i) => (i.checked = i.value === ""));
+  state.hiddenCats.clear();
+  store("hiddenCats", []);
+  $$("#f-cat button").forEach((b) => b.setAttribute("aria-pressed", "true"));
+  $("#f-sort").value = "new";
+  loadResults(true);
+});
+$("#toggle-filters").addEventListener("click", () => $("#filters").classList.toggle("open"));
+$("#more-btn").addEventListener("click", () => loadResults(false));
+
+$("#f-county").insertAdjacentHTML("beforeend", COUNTIES.map((c) => `<option value="${c}">${c} maakond</option>`).join(""));
+restoreFilters();
+initAuth();
