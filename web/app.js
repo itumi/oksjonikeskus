@@ -16,7 +16,55 @@ const STATUS = {
   gone: "Ended",
 };
 const CATEGORY = { KI: "Real estate", MS: "Vehicle", VS: "Boat", VV: "Goods", VO: "Share or claim" };
-const CATS = Object.keys(CATEGORY);
+const CATS = ["KI", "MS", "VV", "VO"]; // filter chips; VS (boats) counts as MS
+// The site's own sub-categories (stored as tags by the sweep), per group.
+// Boats (VS) are listed under Vehicles.
+const KINDS = {
+  KI: {
+    korter: "Apartments", maja: "Houses", maa: "Land", majaosa: "Parts of houses", suvila: "Summer houses",
+    aripind: "Commercial space", garaaz: "Garages",
+  },
+  MS: {
+    soiduautod: "Cars", "mootorsoidukid-kaubaveoks": "Vans and light trucks", raskeveokid: "Heavy trucks",
+    "autokraanad-ja-kallurveokid": "Cranes and dump trucks", bussid: "Buses", mootorrattad: "Motorcycles",
+    motorollerid: "Scooters", jalgrattad: "Bicycles", "raudtee-ja-trammiveerem": "Rail vehicles",
+    paadid: "Boats", kaubalaevad: "Cargo ships", reisilaevad: "Passenger ships",
+    "eriotstarbelised-laevad": "Special-purpose ships", vesijalgrattad: "Pedal boats",
+  },
+  VV: {
+    "ehitus-ja-viimistlusmaterjalid": "Building materials", "elektrimasinad-aparaadid-ja-seadmed": "Electrical equipment",
+    sisustus: "Interior and decor", toostusmasinad: "Industrial machinery", elektersideseadmed: "Phones and telecom",
+    moobel: "Furniture", tooriistad: "Tools", "kontorimasinad-arvutid-ja-nende-seadmed": "Computers and office equipment",
+    "soidukite-mootorid-ja-nende-seadmed-soid": "Vehicle parts and engines", kodumasinad: "Home appliances",
+    "vaarisesemed-kunst-ja-kollektsioonid": "Jewellery, art and collectibles",
+    "loomakasvatus-jahindus-ja-kalandustooted": "Farming, hunting and fishing gear",
+    "puit-ja-puidusaadused": "Timber and wood products", "spordikaubad-ja-varustus": "Sports gear",
+    "muusikariistad-ja-nende-osad": "Musical instruments", "fotograafia-ja-videosalvestusseadmed": "Cameras and video",
+    "roivad-ja-jalatsid": "Clothing and shoes", "trukised-ja-seonduvad-tooted": "Books and printed matter",
+    pollutoomasinad: "Farm machinery", "raadio-ja-telekommunikatsiooniseadmed": "Radio and telecom",
+    "reisitarbed-ja-kotid": "Bags and travel goods", "elusloomad-linnud-ja-kalad": "Live animals",
+    keemiatooted: "Chemicals", "mangud-ja-manguasjad": "Games and toys", tekstiiltooted: "Textiles",
+    toiduained: "Food", ohusoidukid: "Aircraft", "kaevandustooted-ja-mittevaarismetallid": "Minerals and metals",
+    kutused: "Fuels", mets: "Forest", "nafta-soe-ja-olitooted": "Oil and coal products",
+    "tekstiilist-valmistooted": "Textile goods", "karud-haagised-ja-poolhaagised": "Trailers",
+    "meditsiiniseadmed-ja-farmaatsiatooted": "Medical and pharmacy", "nahk-ja-tekstiil": "Leather and fabric",
+    "pollumajandus-ja-aiandussaadused": "Farm and garden produce",
+  },
+  VO: {
+    osak: "Company shares (osak)", osamakse: "Company shares (osamakse)", aktsia: "Stocks", noudeoigus: "Claims",
+    kaubamark: "Trademarks", "kasulik-mudel": "Utility models",
+  },
+};
+const GROUP_NAME = { KI: "Real estate", MS: "Vehicles and boats", VV: "Goods", VO: "Shares and claims" };
+const KIND_GROUP = {}; // tag or "other:XX" -> group
+for (const [g, tags] of Object.entries(KINDS)) {
+  for (const t of Object.keys(tags)) KIND_GROUP[t] = g;
+  KIND_GROUP[`other:${g}`] = g;
+}
+const KIND_LABEL = Object.assign({}, ...Object.values(KINDS));
+// Vehicles include boats (VS) everywhere a category is filtered.
+const withBoats = (cats) => cats.flatMap((c) => (c === "MS" ? ["MS", "VS"] : [c]));
+
 // Everything oksjonikeskus itself lists; "Ended" ones are only kept here.
 const DEFAULT_STATUS = ["reg", "upcoming", "aktiiv", "U", "offsite"];
 const FILTERS_VERSION = 2; // bump when the default filters change
@@ -32,7 +80,8 @@ const state = {
   total: 0,
   loading: false,
   layout: store("layout") ?? "grid",
-  hiddenCats: new Set(store("hiddenCats") ?? []),
+  hiddenCats: new Set((store("hiddenCats") ?? []).filter((c) => c !== "VS")),
+  kinds: new Set(), // ticked sub-categories
 };
 
 // ------------------------------------------------------------------ helpers
@@ -254,6 +303,7 @@ function readFilters() {
     drop: $("#f-drop input:checked")?.value ?? "",
     rounds: $("#f-rounds input:checked")?.value ?? "",
     sort: $("#f-sort").value,
+    kinds: [...state.kinds],
   };
 }
 
@@ -269,15 +319,26 @@ function restoreFilters() {
     $$("#f-drop input").forEach((i) => (i.checked = i.value === (f.drop ?? "")));
     $$("#f-rounds input").forEach((i) => (i.checked = i.value === (f.rounds ?? "")));
     $("#f-sort").value = f.sort ?? "new";
+    state.kinds = new Set((f.kinds ?? []).filter((k) => k in KIND_GROUP));
   }
+  buildKinds();
   $$("#f-cat button").forEach((b) => b.setAttribute("aria-pressed", !state.hiddenCats.has(b.dataset.cat)));
   setLayout(state.layout);
 }
 
 function applyFilters(q, f, { cats = true } = {}) {
   if (f.status.length) q = q.in("status", f.status);
-  if (cats && state.hiddenCats.size) {
-    q = q.or(`category.is.null,category.not.in.(${[...state.hiddenCats].join(",")})`);
+  // Ticked sub-categories of groups that are shown: only those items.
+  const kinds = cats ? f.kinds.filter((k) => !state.hiddenCats.has(KIND_GROUP[k])) : [];
+  if (kinds.length) {
+    const tags = kinds.filter((k) => !k.startsWith("other:"));
+    const parts = tags.length ? [`tags.ov.{${tags.join(",")}}`] : [];
+    for (const k of kinds.filter((k) => k.startsWith("other:"))) {
+      parts.push(`and(category.in.(${withBoats([k.slice(6)]).join(",")}),tags.eq.{})`);
+    }
+    q = q.or(parts.join(","));
+  } else if (cats && state.hiddenCats.size) {
+    q = q.or(`category.is.null,category.not.in.(${withBoats([...state.hiddenCats]).join(",")})`);
   }
   if (f.county) q = q.eq("county", f.county);
   if (f.min) q = q.gte("last_price", Number(f.min));
@@ -331,13 +392,42 @@ async function loadResults(reset) {
   $("#more-btn").hidden = state.offset >= state.total;
   $("#browse-empty").hidden = state.total > 0;
   box.hidden = state.total === 0;
-  if (reset) loadCatCounts(f);
+  if (reset) { loadCatCounts(f); loadKindCounts(f); }
+}
+
+// ------------------------------------------------------------------ sub-categories
+
+function buildKinds() {
+  const row = (value, label) => `<label data-kind="${value}"><input type="checkbox" value="${value}"${
+    state.kinds.has(value) ? " checked" : ""}><span>${esc(label)}</span><b></b></label>`;
+  $("#f-kinds").innerHTML = CATS.map((g) => `
+    <details class="kind" data-group="${g}"${[...state.kinds].some((k) => KIND_GROUP[k] === g) ? " open" : ""}>
+      <summary>${esc(GROUP_NAME[g])}</summary>
+      <div class="checks">${Object.entries(KINDS[g]).map(([t, l]) => row(t, l)).join("")}${row(`other:${g}`, "Other")}</div>
+    </details>`).join("");
+}
+
+async function loadKindCounts(f) {
+  const { data } = await db.rpc("ok_tag_counts", { statuses: f.status });
+  if (!data) return;
+  const n = (k) => (k === "other:MS" ? (data["other:MS"] ?? 0) + (data["other:VS"] ?? 0) : data[k] ?? 0);
+  $$("#f-kinds .kind").forEach((d) => {
+    d.hidden = state.hiddenCats.has(d.dataset.group);
+    // Biggest first; empty ones are hidden unless ticked. "Other" stays last.
+    const rows = $$("label", d).map((l) => [l, n(l.dataset.kind)]);
+    rows.sort((a, b) => (a[0].dataset.kind.startsWith("other:") - b[0].dataset.kind.startsWith("other:")) || b[1] - a[1]);
+    rows.forEach(([l, c], i) => {
+      l.style.order = i;
+      $("b", l).textContent = c.toLocaleString("et-EE");
+      l.hidden = c === 0 && !state.kinds.has(l.dataset.kind);
+    });
+  });
 }
 
 async function loadCatCounts(f) {
   const counts = await Promise.all(CATS.map((c) =>
     applyFilters(db.from("ok_items").select("item_key", { count: "exact", head: true }), f, { cats: false })
-      .eq("category", c).then((r) => r.count)));
+      .in("category", withBoats([c])).then((r) => r.count)));
   CATS.forEach((c, i) => {
     const b = $(`#f-cat [data-cat="${c}"] b`);
     if (b) b.textContent = counts[i] == null ? "" : counts[i].toLocaleString("et-EE");
@@ -507,7 +597,7 @@ async function openItem(key) {
           ? `${dateTime(cur.reg_start ?? it.reg_start)} to ${dateTime(cur.reg_end ?? it.reg_end)}` : null)}
         ${fact("Bidding", cur.auction_start ? `${dateTime(cur.auction_start)} to ${dateTime(cur.auction_end)}` : null)}
         ${fact("Deposit to bid", cur.deposit != null ? eur(cur.deposit) : null)}
-        ${fact("Category", CATEGORY[it.category])}
+        ${fact("Category", [CATEGORY[it.category], ...(it.tags ?? []).map((t) => KIND_LABEL[t]).filter(Boolean)].join(" · "))}
         ${fact("Location", [cur.address, cur.city, it.county && `${it.county} maakond`].filter(Boolean).join(", "))}
         ${fact("Sold by", cur.organizer ?? it.organizer)}
         ${fact("Cadastral code", cur.cadastral)}
@@ -817,6 +907,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) { e.preventDefault(); $("#f-q").focus(); }
 });
 
+$("#filters").addEventListener("change", (e) => {
+  const box = e.target.closest("#f-kinds input");
+  if (!box) return;
+  if (box.checked) state.kinds.add(box.value); else state.kinds.delete(box.value);
+});
+
 let debounce;
 const onFilter = () => { clearTimeout(debounce); debounce = setTimeout(() => loadResults(true), 280); };
 $("#filters").addEventListener("input", onFilter);
@@ -830,6 +926,8 @@ $("#reset-filters").addEventListener("click", () => {
   $$("#f-drop input, #f-rounds input").forEach((i) => (i.checked = i.value === ""));
   state.hiddenCats.clear();
   store("hiddenCats", []);
+  state.kinds.clear();
+  $$("#f-kinds input").forEach((i) => (i.checked = false));
   $$("#f-cat button").forEach((b) => b.setAttribute("aria-pressed", "true"));
   $("#f-sort").value = "new";
   loadResults(true);

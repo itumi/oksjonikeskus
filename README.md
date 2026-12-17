@@ -24,6 +24,7 @@ pg_cron (every 5 min) ──> Edge Function "sweep"
     ├─ hourly: read all list pages (5 categories × all statuses, ~45 pages)
     │    → ok_auctions (status: reg | upcoming | aktiiv | U | offsite | gone), ok_events
     ├─ every run: ok_fix_status() moves reg <-> upcoming by the registration dates
+    ├─ every run (~20 s): re-read a few sub-category keyword lists → tags
     └─ rest of the run: work queue (ok_jobs)
          detail page (dates, photos, description) → official notice
          → related notices → cluster case
@@ -44,6 +45,19 @@ first counts as "Registration open" on oksjonikeskus, so the other two are
 Search matches the title, address, cadastral code, organizer and the full
 description (the official notice text on the detail page), like the site's own
 search.
+
+## Sub-categories
+
+oksjonikeskus files listings under keywords (Korter, Maa, Sõiduautod, Osak,
+Nõudeõigus... 63 in all, from `/marksonad/getpeasonad?varaliik=X`) that only its
+search filter uses; no page shows them. The sweep reads each keyword's result
+list (`kategooria=<keyword>`), oldest first, and stores them in `tags` as short
+codes (`korter`, `soiduautod`). `ok_tag_scan` remembers when each was read; a
+full round takes a couple of hours. The keyword list itself is refreshed daily.
+
+About 90% of real estate, vehicles and shares carry a keyword, under half of
+goods. Items without one show as "Other" in their group. Boats (VS) are filed
+under Vehicles in the app.
 
 ## Photos
 
@@ -68,8 +82,9 @@ that address must be listed in Supabase under Authentication > URL
 Configuration (Site URL / Redirect URLs).
 
 - **Browse**: every listing the site has (ended ones are hidden by default);
-  cards or a sortable list; click a category to hide it; filters for status,
-  county, price, drop and times listed. `/` jumps to search.
+  cards or a sortable list; click a category to hide it; tick kinds within a
+  category (apartments, land, cars, claims...); filters for status, county,
+  price, drop and times listed. `/` jumps to search.
 - **Item**: photos, facts, price chart, every round linked to its auction and notice.
 - **★ Favorites**: follow an item across relists.
 - **Changes**: relists, status changes and price changes of your favorites.

@@ -9,6 +9,7 @@ import {
 import { clusterCase } from "./cluster.ts";
 import { county } from "./county.ts";
 import { cropThumbs } from "./crops.ts";
+import { scanTags } from "./tags.ts";
 
 const CATEGORIES = ["KI", "MS", "VS", "VO", "VV"];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) oksjonikeskus-tracker (private, polite)";
@@ -84,6 +85,13 @@ export async function run(db: SupabaseClient, opts: { deadline: number; forceSwe
       if (n) stats.jobs.crop = n;
     } catch (e) {
       stats.errors.push(`crops: ${String(e).slice(0, 200)}`);
+    }
+    // Sub-category keyword lists, a few per run (~20 s), oldest first.
+    try {
+      const n = await scanTags(db, Math.min(opts.deadline - 20_000, Date.now() + 20_000), fetchText);
+      if (n) stats.jobs.tags = n;
+    } catch (e) {
+      stats.errors.push(`tags: ${String(e).slice(0, 200)}`);
     }
     await workQueue(db, opts.deadline, stats, initializedAt);
   } catch (e) {

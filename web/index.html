@@ -61,6 +61,10 @@
             <label><input type="checkbox" value="gone"><span class="dot gone"></span>Ended</label>
           </div>
         </fieldset>
+        <fieldset class="field">
+          <legend>Kind</legend>
+          <div id="f-kinds" class="kinds"></div>
+        </fieldset>
         <label class="field">
           <span>County</span>
           <select id="f-county"><option value="">All of Estonia</option></select>
@@ -97,9 +101,8 @@
           <button class="ghost small only-mobile" id="toggle-filters">Filters</button>
           <div class="cats" id="f-cat" role="group" aria-label="Categories shown">
             <button type="button" data-cat="KI" aria-pressed="true">Real estate <b></b></button>
-            <button type="button" data-cat="MS" aria-pressed="true">Vehicles <b></b></button>
+            <button type="button" data-cat="MS" aria-pressed="true">Vehicles and boats <b></b></button>
             <button type="button" data-cat="VV" aria-pressed="true">Goods <b></b></button>
-            <button type="button" data-cat="VS" aria-pressed="true">Boats <b></b></button>
             <button type="button" data-cat="VO" aria-pressed="true">Shares &amp; claims <b></b></button>
           </div>
           <div class="toolbar-right">

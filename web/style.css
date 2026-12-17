@@ -146,6 +146,13 @@ main { flex: 1 0 auto; }
 .checks { display: flex; flex-direction: column; gap: 2px; }
 .checks label { display: flex; align-items: center; gap: 9px; padding: 4px 0; cursor: pointer; }
 .checks input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.kinds { display: flex; flex-direction: column; gap: 2px; }
+.kind[hidden], .kind .checks label[hidden] { display: none; }
+.kind summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.kind summary::marker { color: var(--muted); }
+.kind .checks { padding: 0 0 6px 14px; }
+.kind .checks label { line-height: 1.25; }
+.kind .checks label b { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ladder); flex: none; }
 .dot.reg { background: var(--accent); }
