@@ -354,10 +354,20 @@ function ladder(history) {
     shown.map((p) => `<i style="height:${Math.max(12, Math.round((100 * p) / max))}%"></i>`).join("")}</span>`;
 }
 
+// 99.8 stays 99.8 rather than rounding up to a misleading 100.
+const pctText = (p) => (Math.round(p) >= 100 && p < 100 ? Number(p).toFixed(1) : Math.round(p)) + "%";
+
 function dropText(it) {
   if (!(it.rounds > 1)) return "First listing";
-  if (it.drop_pct > 0) return `<span class="pct">−${Math.round(it.drop_pct)}%</span> in ${it.rounds} listings`;
+  if (it.drop_pct > 0) return `<span class="pct">−${pctText(it.drop_pct)}</span> in ${it.rounds} listings`;
   return `Listed ${it.rounds} times`;
+}
+
+// List view: a fixed-width bar area, then the text, so every row lines up.
+function historyCell(it) {
+  if (!(it.rounds > 1)) return `<span class="hist-text">First listing</span>`;
+  const top = it.drop_pct > 0 ? `<span class="pct">−${pctText(it.drop_pct)}</span>` : `<span>Same price</span>`;
+  return `${ladder(it.history)}<span class="hist-text">${top}<span>${it.rounds} listings</span></span>`;
 }
 
 // The next date that matters for an item, as [label, time].
@@ -436,7 +446,7 @@ function row(it) {
       <div class="where">${esc(where(it) || CATEGORY[it.category] || "")}</div>
     </div>
     <div class="c-status"><span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span></div>
-    <div class="c-ladder ladder-cell">${it.rounds > 1 ? ladder(it.history) : ""}<span>${dropText(it)}</span></div>
+    <div class="c-ladder ladder-cell">${historyCell(it)}</div>
     <div class="c-price num"><div class="price">${eur(it.last_price)}</div>${it.rounds > 1 && it.drop_pct > 0 ? `<div class="was"><s>${eur(it.first_price)}</s></div>` : ""}</div>
     <div class="c-when">${end && until(end) ? `<span class="when">in ${until(end)}</span><div class="was">${date(end)}</div>` : `<span class="muted">—</span>`}</div>
   </div>`;
