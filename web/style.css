@@ -259,6 +259,10 @@ main { flex: 1 0 auto; }
 .row-item .star { position: static; width: 30px; height: 30px; background: none; color: var(--muted); }
 .row-item .star:hover { background: var(--raised); color: var(--ink); }
 .row-item .star.on { background: none; color: #e0a200; }
+.drawer-top .star { position: static; width: 34px; height: 34px; background: none; color: var(--muted); }
+.drawer-top .star svg { width: 20px; height: 20px; }
+.drawer-top .star:hover { background: var(--raised); color: var(--ink); }
+.drawer-top .star.on { background: none; color: #e0a200; }
 .row-item .price { font-size: 16px; }
 .row-item .ladder-cell { display: grid; grid-template-columns: 58px auto; column-gap: 10px; align-items: center; font-size: 12.5px; color: var(--muted); }
 .row-item .ladder-cell .ladder { overflow: hidden; }
@@ -488,6 +492,17 @@ body.map-mode .pager { display: none; }
 .map-pop-row .p { font-weight: 700; font-size: 13px; }
 .map-pop-row .p em { font-style: normal; font-weight: 500; color: var(--muted); }
 .map-pop-row .p em .pct { color: var(--drop); font-weight: 700; }
+/* Follow star in map popups: the same plain star as the list rows. */
+.map-pop .pop-head { display: flex; align-items: flex-start; gap: 6px; }
+.map-pop .pop-head .title { flex: 1; }
+.map-pop-row { grid-template-columns: 8px minmax(0, 1fr) 28px; }
+.map-pop-row .t, .map-pop-row .p { grid-column: 2; }
+.map-pop-row .star { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.map-pop .star, .map-pop-row .star { position: static; width: 28px; height: 28px; margin: -4px -6px 0 0; background: none; color: var(--muted); flex: none; }
+.map-pop-row .star { margin: 0 -6px 0 0; }
+.map-pop .star:hover, .map-pop-row .star:hover { background: var(--raised); color: var(--ink); }
+.map-pop .star.on, .map-pop-row .star.on { background: none; color: #e0a200; }
+.map-pop .star.on svg, .map-pop-row .star.on svg { fill: currentColor; }
 .map .map-legend { padding: 0; }
 .map-legend summary { cursor: pointer; padding: 6px 10px; font-weight: 600; }
 .map-legend ul { list-style: none; margin: 0; padding: 0 10px 8px; display: grid; gap: 4px; }

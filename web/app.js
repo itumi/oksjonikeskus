@@ -328,8 +328,8 @@ async function toggleFavorite(key) {
   $$(`.star[data-key="${CSS.escape(key)}"]`).forEach((b) => {
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on);
+    b.title = on ? "Following. Click to stop" : "Follow";
   });
-  $$(`[data-fav="${CSS.escape(key)}"]`).forEach((b) => (b.textContent = on ? "Following" : "Follow"));
   if ($("#view-favorites").classList.contains("active")) renderFavorites();
 }
 
@@ -520,6 +520,7 @@ function mapPopup(group) {
         <span class="dot ${esc(it.status)}"></span>
         <span class="t">${esc(it.title)}</span>
         <span class="p">${eur(it.last_price)}${it.rounds > 1 && it.drop_pct > 0 ? ` <em>${dropText(it)}</em>` : ""}</span>
+        ${starBtn(it)}
       </div>`).join("")}</div>`;
   }
   const it = group[0];
@@ -527,7 +528,7 @@ function mapPopup(group) {
   return `<div class="map-pop" data-key="${esc(it.item_key)}">
     ${photo(it.thumb, it.thumb_crop)}
     <span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span>
-    <div class="title">${esc(it.title)}</div>
+    <div class="pop-head"><div class="title">${esc(it.title)}</div>${starBtn(it)}</div>
     <div class="price-line"><span class="price">${eur(it.last_price)}</span> <span class="was">${it.rounds > 1 && it.drop_pct > 0 ? `<s>${eur(it.first_price)}</s> ` : ""}${dropText(it)}</span></div>
     ${when ? `<div class="when">${esc(when)}</div>` : ""}
     ${it.geo === "area" ? `<div class="muted small">Approximate: placed by ${esc(it.city ?? "village")}</div>` : ""}
@@ -626,7 +627,7 @@ const where = (it) => [it.city, it.county && !String(it.city ?? "").includes(it.
 
 function starBtn(it) {
   const fav = state.favorites.has(it.item_key);
-  return `<button class="star ${fav ? "on" : ""}" data-key="${esc(it.item_key)}" aria-pressed="${fav}" aria-label="Follow">${STAR}</button>`;
+  return `<button class="star ${fav ? "on" : ""}" data-key="${esc(it.item_key)}" aria-pressed="${fav}" aria-label="Follow" title="${fav ? "Following. Click to stop" : "Follow"}">${STAR}</button>`;
 }
 
 function card(it) {
@@ -731,7 +732,6 @@ async function openItem(key) {
   ]);
   const byOkid = new Map((auctions ?? []).map((a) => [a.okid, a]));
   const cur = byOkid.get(it.latest_okid) ?? {};
-  const fav = state.favorites.has(key);
   const noticeNo = notice?.notice_no ?? cur.notice_no;
   // Older listings we never read in full: take the numbers from the notice text.
   const text = `${cur.description ?? ""} ${notice?.body ?? ""}`;
@@ -743,7 +743,7 @@ async function openItem(key) {
     <div class="drawer-top">
       <span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span>
       <span class="spacer"></span>
-      <button class="ghost small" data-fav="${esc(key)}">${fav ? "Following" : "Follow"}</button>
+      ${starBtn(it)}
       <button class="ghost small" data-close>Close</button>
     </div>
     <div class="drawer-body">
@@ -1055,8 +1055,6 @@ document.addEventListener("click", (e) => {
   const star = t.closest(".star");
   if (star) { e.stopPropagation(); toggleFavorite(star.dataset.key); return; }
   if (t.closest("[data-signin]")) { openSignIn(); return; }
-  const favBtn = t.closest("[data-fav]");
-  if (favBtn) { toggleFavorite(favBtn.dataset.fav); return; }
   const step = t.closest("[data-step]");
   if (step) { showShot(gallery.i + Number(step.dataset.step)); return; }
   const shot = t.closest("[data-shot]");
