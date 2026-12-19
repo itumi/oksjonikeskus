@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f151c">
   <title>Oksjonikeskus</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f4fd1'/%3E%3Cpath d='M7 9h5v5h5v5h5v5h3' stroke='white' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -30,6 +31,7 @@
       <button id="theme-btn" class="icon-btn" title="Switch light / dark" aria-label="Switch light or dark theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
       </button>
+      <button id="signin-open" class="ghost small" hidden>Sign in</button>
       <details class="menu" id="account-menu" hidden>
         <summary class="icon-btn" aria-label="Account">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.4-3.6 4.2-5.4 7.5-5.4s6.1 1.8 7.5 5.4"/></svg>
@@ -147,6 +149,7 @@
         </div>
         <div class="items grid" id="fav-grid"></div>
         <p class="empty" id="fav-empty" hidden>Nothing followed yet. Star an item in Browse to follow it through every relist.</p>
+        <p class="empty guest-only" hidden><button class="link" data-signin>Sign in</button> to follow items and keep them here.</p>
       </div>
     </section>
 
@@ -162,6 +165,7 @@
         </div>
         <ol class="feed" id="feed"></ol>
         <p class="empty" id="feed-empty" hidden>No changes yet. When a followed item is relisted or changes status, it shows up here.</p>
+        <p class="empty guest-only" hidden><button class="link" data-signin>Sign in</button> and follow items to see their changes here.</p>
       </div>
     </section>
   </main>
@@ -175,9 +179,11 @@
   <!-- Sign in -->
   <div class="modal-wrap" id="auth" hidden>
     <form class="modal" id="auth-form">
+      <button type="button" class="icon-btn modal-close" id="auth-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
       <svg class="modal-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 9h5v5h5v5h5v5h3"/></svg>
       <h2>Sign in to Oksjonikeskus</h2>
-      <p class="muted">This is an account for this app only, not your oksjonikeskus.ee, Supabase or GitHub login. Favorites are private to it.</p>
       <label class="field"><span>Email</span><input type="email" id="auth-email" required autocomplete="email"></label>
       <label class="field"><span>Password</span><input type="password" id="auth-pass" required minlength="8" autocomplete="current-password"></label>
       <p class="form-msg" id="auth-msg" role="status"></p>

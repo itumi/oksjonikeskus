@@ -86,7 +86,7 @@ Online: **https://itumi.github.io/oksjonikeskus/** (GitHub Pages,
 published from `web/` by `.github/workflows/pages.yml` on every push to `main`).
 
 Locally: double-click `start.bat` (needs Python). It serves `web/` on
-http://localhost:8642 and opens your browser. Create an account the first time.
+http://localhost:8642 and opens your browser. Anyone can browse without an account; sign in (or create an account) to follow items, see their changes and get alerts.
 
 Sign-up confirmation emails link back to the address the app was opened from;
 that address must be listed in Supabase under Authentication > URL

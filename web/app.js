@@ -187,6 +187,8 @@ document.addEventListener("error", (e) => {
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   store("theme", t);
+  // Phone browsers tint their bars with this.
+  document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0f151c" : "#eef1f4";
 }
 applyTheme(store("theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 $("#theme-btn").addEventListener("click", () =>
@@ -205,17 +207,54 @@ async function initAuth() {
   onUser();
 }
 
+// Anyone can browse; signing in adds favorites, changes and alerts.
 async function onUser() {
-  $("#auth").hidden = !!state.user;
-  $("#account-menu").hidden = !state.user;
+  const guest = !state.user;
+  if (!guest) closeSignIn();
+  $("#signin-open").hidden = !guest;
+  $("#account-menu").hidden = guest;
   $("#user-email").textContent = state.user?.email ?? "";
-  if (!state.user) return;
+  $$(".guest-only").forEach((el) => (el.hidden = !guest));
+  $("#mark-seen").hidden = guest;
+  if (guest) {
+    clearInterval(setupAlerts.timer);
+    $("#notify-btn").hidden = true;
+    state.favorites = new Map();
+    state.unseen = new Set();
+    updateFavCount();
+    $("#change-count").hidden = true;
+    $("#fav-grid").innerHTML = "";
+    $("#fav-empty").hidden = true;
+    $("#feed").innerHTML = "";
+    $("#feed-empty").hidden = true;
+    await Promise.all([loadResults(true), loadStatus()]);
+    return;
+  }
   await loadProfile();
   await loadFavorites();
   await refreshChanges();
   await Promise.all([loadResults(true), loadStatus()]);
   setupAlerts();
+  if (state.followAfterSignIn) {
+    const key = state.followAfterSignIn;
+    state.followAfterSignIn = null;
+    if (!state.favorites.has(key)) toggleFavorite(key);
+  }
 }
+
+function openSignIn(reason = "") {
+  const msg = $("#auth-msg");
+  msg.className = "form-msg ok";
+  msg.textContent = reason;
+  $("#auth").hidden = false;
+  $("#auth-email").focus();
+}
+function closeSignIn() {
+  $("#auth").hidden = true;
+}
+$("#signin-open").addEventListener("click", () => openSignIn());
+$("#auth-close").addEventListener("click", () => { state.followAfterSignIn = null; closeSignIn(); });
+$("#auth").addEventListener("click", (e) => { if (e.target.id === "auth") { state.followAfterSignIn = null; closeSignIn(); } });
 
 $("#auth-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -269,6 +308,10 @@ function updateFavCount() {
 }
 
 async function toggleFavorite(key) {
+  if (!state.user) {
+    state.followAfterSignIn = key;
+    return openSignIn("Sign in to follow this item. It is saved to your favorites right after.");
+  }
   if (state.favorites.has(key)) {
     const { error } = await db.from("ok_favorites").delete().eq("item_key", key);
     if (error) return toast(error.message);
@@ -368,7 +411,6 @@ function sorted(q, sort) {
 // ------------------------------------------------------------------ browse
 
 async function loadResults(reset) {
-  if (!state.user) return;
   if (state.loading && !reset) return;
   const ticket = (loadResults.ticket = (loadResults.ticket ?? 0) + 1);
   state.loading = true;
@@ -855,6 +897,7 @@ function closeDrawer() {
 // ------------------------------------------------------------------ favorites view
 
 async function renderFavorites() {
+  if (!state.user) return;
   const keys = [...state.favorites.keys()];
   $("#fav-empty").hidden = keys.length > 0;
   const box = $("#fav-grid");
@@ -889,6 +932,7 @@ function describe(e) {
 }
 
 async function refreshChanges() {
+  if (!state.user) return [];
   const events = await fetchEvents(null);
   const unseen = events.filter((e) => e.created_at > state.seenAt);
   state.unseen = new Set(unseen.map((e) => e.item_key));
@@ -1005,6 +1049,7 @@ document.addEventListener("click", (e) => {
   if (viewLink) { e.preventDefault(); showView(viewLink.dataset.view); return; }
   const star = t.closest(".star");
   if (star) { e.stopPropagation(); toggleFavorite(star.dataset.key); return; }
+  if (t.closest("[data-signin]")) { openSignIn(); return; }
   const favBtn = t.closest("[data-fav]");
   if (favBtn) { toggleFavorite(favBtn.dataset.fav); return; }
   const step = t.closest("[data-step]");
@@ -1041,7 +1086,7 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   const open = $("#drawer").classList.contains("open");
-  if (e.key === "Escape") { closeDrawer(); $("#filters").classList.remove("open"); }
+  if (e.key === "Escape") { closeDrawer(); $("#filters").classList.remove("open"); if (!$("#auth").hidden) { state.followAfterSignIn = null; closeSignIn(); } }
   if (open && gallery.images?.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft") && e.target.tagName !== "INPUT") {
     showShot(gallery.i + (e.key === "ArrowRight" ? 1 : -1));
   }
