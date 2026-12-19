@@ -18,10 +18,11 @@ async function load() {
 
 function create(el) {
   map = L.map(el, { preferCanvas: true, zoomSnap: 0.5, minZoom: 6, maxZoom: 19 }).fitBounds(ESTONIA);
-  const tile = (layer, ext) => L.tileLayer(`${TILES}/${layer}@GMC/{z}/{x}/{y}.${ext}`,
-    { tms: true, maxNativeZoom: 18, maxZoom: 19, attribution: ATTR });
+  const tile = (layer, ext, className = "") => L.tileLayer(`${TILES}/${layer}@GMC/{z}/{x}/{y}.${ext}`,
+    { tms: true, maxNativeZoom: 18, maxZoom: 19, attribution: ATTR, className });
   const bases = {
-    "Map": tile("kaart", "png"),
+    // The map tiles are recoloured by CSS in the dark theme (Maa-amet has no dark set).
+    "Map": tile("kaart", "png", "tiles-map"),
     "Aerial photo": L.layerGroup([tile("foto", "jpg"), tile("hybriid", "png")]),
   };
   const saved = localStorage.getItem("ok.mapBase");
@@ -35,9 +36,23 @@ function create(el) {
  * items: rows with lat, lon, geo, status, least important first.
  * style(it) -> {color, fill}; popup(items at one spot, most important first) -> HTML.
  */
-export async function showMap(el, items, { style, popup }) {
+export async function showMap(el, items, { style, popup, legend }) {
   await load();
-  if (!map) create(el);
+  if (!map) {
+    create(el);
+    if (legend) {
+      const box = L.control({ position: "bottomleft" });
+      box.onAdd = () => {
+        const d = L.DomUtil.create("details", "map-legend");
+        d.open = localStorage.getItem("ok.mapLegend") !== "closed";
+        d.innerHTML = legend;
+        d.addEventListener("toggle", () => localStorage.setItem("ok.mapLegend", d.open ? "open" : "closed"));
+        L.DomEvent.disableClickPropagation(d);
+        return d;
+      };
+      box.addTo(map);
+    }
+  }
   map.invalidateSize();
   dots.clearLayers();
   // Listings at the same spot (flats in one building share a parcel) become
@@ -68,6 +83,10 @@ export async function showMap(el, items, { style, popup }) {
     map.fitBounds(L.latLngBounds(items.map((it) => [it.lat, it.lon])).pad(0.05), { maxZoom: 14 });
     fitted = true;
   }
+}
+
+export function resize() {
+  map?.invalidateSize();
 }
 
 export function closePopup() {

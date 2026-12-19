@@ -423,10 +423,11 @@ async function loadMap(f, ticket) {
     total > items.length ? `${(total - items.length).toLocaleString("et-EE")} without a location are not shown (only real estate has one).` : "",
     approx ? `Dashed circles (${approx}) are placed by village or town only.` : "",
   ].filter(Boolean).join(" ");
+  sizeMap();
   loadCatCounts(f);
   loadKindCounts(f);
   const { showMap } = await import("./map.js");
-  await showMap($("#map"), items, { style: mapStyle, popup: mapPopup });
+  await showMap($("#map"), items, { style: mapStyle, popup: mapPopup, legend: mapLegend() });
 }
 
 function mapStyle(it) {
@@ -437,8 +438,24 @@ function mapStyle(it) {
     case "reg": return { color: v("--accent"), fill: v("--accent") };
     case "upcoming": return { color: v("--accent"), fill: v("--panel") };
     case "U": return { color: v("--muted"), fill: it.drop_pct > 0 ? v("--drop") : v("--muted") };
-    default: return { color: v("--line"), fill: v("--line") };
+    default: return { color: v("--muted"), fill: v("--line") };
   }
+}
+
+// Colours match mapStyle; var() keeps the legend right in both themes.
+function mapLegend() {
+  const dot = (stroke, fill, { r = 5, w = 1.5, dash = "", op = 0.85 } = {}) =>
+    `<svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle r="${r}" style="stroke:var(${stroke});fill:var(${fill});fill-opacity:${op}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/></svg>`;
+  return `<summary>Legend</summary><ul>
+    <li>${dot("--live", "--live")}Bidding now</li>
+    <li>${dot("--accent", "--accent")}Registration open</li>
+    <li>${dot("--accent", "--panel")}Upcoming</li>
+    <li>${dot("--muted", "--drop")}Waiting for new price, cheaper than first round</li>
+    <li>${dot("--muted", "--muted")}Waiting for new price, same price</li>
+    <li>${dot("--muted", "--line")}Sold outside auction or ended</li>
+    <li>${dot("--muted", "--muted", { r: 7, w: 2.5 })}Several listings at one spot</li>
+    <li>${dot("--muted", "--muted", { r: 6, dash: "3 3", op: 0.15 })}Approximate: village or town only</li>
+  </ul>`;
 }
 
 function mapPopup(group) {
@@ -617,8 +634,21 @@ function setLayout(layout) {
   $$(".items").forEach((el) => { el.classList.toggle("grid", layout !== "list"); el.classList.toggle("list", layout === "list"); });
   $("#map-box").hidden = layout !== "map";
   $("#grid").hidden = layout === "map";
-  if (layout === "map") $("#more-btn").hidden = true;
+  document.body.classList.toggle("map-mode", layout === "map");
+  if (layout === "map") { $("#more-btn").hidden = true; sizeMap(); }
 }
+
+// In map mode the map fills the rest of the window, so the page never scrolls
+// (the filter column scrolls on its own).
+function sizeMap() {
+  if (state.layout !== "map") return;
+  const el = $("#map");
+  const top = el.getBoundingClientRect().top + scrollY;
+  const below = $("#statusbar").offsetHeight + $("#map-note").offsetHeight + 8 + 14;
+  el.style.height = `${Math.max(300, innerHeight - top - below)}px`;
+  import("./map.js").then((m) => m.resize());
+}
+addEventListener("resize", () => sizeMap());
 
 // ------------------------------------------------------------------ item drawer
 
