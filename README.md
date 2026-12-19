@@ -1,4 +1,4 @@
-# Oksjonikeskus tracker
+# Oksjonikeskus
 
 Our own front end for oksjonikeskus.ee force auctions: browse and filter every
 listing, see each item's price history across relists, star favorites and get
@@ -82,7 +82,7 @@ the bytes.
 
 ## Use it
 
-Online: **https://itumi.github.io/oksjonikeskus-tracker/** (GitHub Pages,
+Online: **https://itumi.github.io/oksjonikeskus/** (GitHub Pages,
 published from `web/` by `.github/workflows/pages.yml` on every push to `main`).
 
 Locally: double-click `start.bat` (needs Python). It serves `web/` on

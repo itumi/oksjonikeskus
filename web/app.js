@@ -974,7 +974,7 @@ function notify(key, title, body) {
 const VERSION = new URL(import.meta.url).searchParams.get("v") ?? "dev";
 function versionLink() {
   return VERSION === "dev" ? `<span>Version: local</span>`
-    : `<a href="https://github.com/itumi/oksjonikeskus-tracker/commit/${esc(VERSION)}" target="_blank" rel="noopener">Version ${esc(VERSION.slice(0, 7))}</a>`;
+    : `<a href="https://github.com/itumi/oksjonikeskus/commit/${esc(VERSION)}" target="_blank" rel="noopener">Version ${esc(VERSION.slice(0, 7))}</a>`;
 }
 
 async function loadStatus() {
