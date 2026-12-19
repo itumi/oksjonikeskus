@@ -714,6 +714,7 @@ async function openItem(key) {
   const drawer = $("#drawer");
   drawer.innerHTML = `<div class="drawer-top"><span class="spacer"></span><button class="ghost small" data-close>Close</button></div><div class="drawer-body"><p class="muted">Loading…</p></div>`;
   drawer.classList.add("open");
+  document.body.classList.add("drawer-open");
   drawer.setAttribute("aria-hidden", "false");
   $("#scrim").hidden = false;
   drawer.focus();
@@ -892,6 +893,7 @@ function chart(history) {
 }
 
 function closeDrawer() {
+  document.body.classList.remove("drawer-open");
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
   $("#scrim").hidden = true;
