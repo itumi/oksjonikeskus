@@ -375,6 +375,7 @@ async function loadResults(reset) {
   if (reset) state.offset = 0;
   const f = readFilters();
   store("filters", f);
+  if (state.layout === "map") return loadMap(f, ticket);
   const q = sorted(applyFilters(db.from("ok_items").select("*", { count: "exact" }), f), f.sort);
   const { data, count, error } = await q.range(state.offset, state.offset + PAGE - 1);
   if (ticket !== loadResults.ticket) return; // a newer request replaced this one
@@ -393,6 +394,73 @@ async function loadResults(reset) {
   $("#browse-empty").hidden = state.total > 0;
   box.hidden = state.total === 0;
   if (reset) { loadCatCounts(f); loadKindCounts(f); }
+}
+
+// ------------------------------------------------------------------ map
+
+const MAP_COLS = "item_key,title,status,last_price,first_price,drop_pct,rounds,lat,lon,geo,thumb,thumb_crop,city,county,category,reg_end,reg_start,auction_end,auction_start,history";
+const MAP_ORDER = { gone: 0, offsite: 1, U: 2, upcoming: 3, reg: 4, aktiiv: 5 };
+
+async function loadMap(f, ticket) {
+  const [all, placed] = await Promise.all([
+    applyFilters(db.from("ok_items").select("item_key", { count: "exact", head: true }), f),
+    applyFilters(db.from("ok_items").select(MAP_COLS), f).not("lat", "is", null).limit(5000),
+  ]);
+  if (ticket !== loadResults.ticket) return;
+  state.loading = false;
+  if (placed.error) {
+    $("#result-count").textContent = placed.error.message;
+    return;
+  }
+  const items = placed.data.sort((a, b) => (MAP_ORDER[a.status] ?? 0) - (MAP_ORDER[b.status] ?? 0));
+  const total = all.count ?? 0;
+  state.total = total;
+  $("#result-count").textContent = `${total.toLocaleString("et-EE")} ${total === 1 ? "item" : "items"}, ${items.length.toLocaleString("et-EE")} on the map`;
+  $("#browse-empty").hidden = true;
+  $("#more-btn").hidden = true;
+  const approx = items.filter((it) => it.geo === "area").length;
+  $("#map-note").textContent = [
+    total > items.length ? `${(total - items.length).toLocaleString("et-EE")} without a location are not shown (only real estate has one).` : "",
+    approx ? `Dashed circles (${approx}) are placed by village or town only.` : "",
+  ].filter(Boolean).join(" ");
+  loadCatCounts(f);
+  loadKindCounts(f);
+  const { showMap } = await import("./map.js");
+  await showMap($("#map"), items, { style: mapStyle, popup: mapPopup });
+}
+
+function mapStyle(it) {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name) => css.getPropertyValue(name).trim();
+  switch (it.status) {
+    case "aktiiv": return { color: v("--live"), fill: v("--live") };
+    case "reg": return { color: v("--accent"), fill: v("--accent") };
+    case "upcoming": return { color: v("--accent"), fill: v("--panel") };
+    case "U": return { color: v("--muted"), fill: it.drop_pct > 0 ? v("--drop") : v("--muted") };
+    default: return { color: v("--line"), fill: v("--line") };
+  }
+}
+
+function mapPopup(group) {
+  if (group.length > 1) {
+    return `<div class="map-list"><div class="map-list-head">${group.length} listings here</div>${group.map((it) => `
+      <div class="map-pop-row" data-key="${esc(it.item_key)}">
+        <span class="dot ${esc(it.status)}"></span>
+        <span class="t">${esc(it.title)}</span>
+        <span class="p">${eur(it.last_price)}${it.rounds > 1 && it.drop_pct > 0 ? ` <em>${dropText(it)}</em>` : ""}</span>
+      </div>`).join("")}</div>`;
+  }
+  const it = group[0];
+  const when = deadline(it);
+  return `<div class="map-pop" data-key="${esc(it.item_key)}">
+    ${photo(it.thumb, it.thumb_crop)}
+    <span class="status ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span>
+    <div class="title">${esc(it.title)}</div>
+    <div class="price-line"><span class="price">${eur(it.last_price)}</span> <span class="was">${it.rounds > 1 && it.drop_pct > 0 ? `<s>${eur(it.first_price)}</s> ` : ""}${dropText(it)}</span></div>
+    ${when ? `<div class="when">${esc(when)}</div>` : ""}
+    ${it.geo === "area" ? `<div class="muted small">Approximate: placed by ${esc(it.city ?? "village")}</div>` : ""}
+    <button type="button" class="primary small">Open details</button>
+  </div>`;
 }
 
 // ------------------------------------------------------------------ sub-categories
@@ -546,7 +614,10 @@ function setLayout(layout) {
   state.layout = layout;
   store("layout", layout);
   $$(".view-switch button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.layout === layout));
-  $$(".items").forEach((el) => { el.classList.toggle("grid", layout === "grid"); el.classList.toggle("list", layout === "list"); });
+  $$(".items").forEach((el) => { el.classList.toggle("grid", layout !== "list"); el.classList.toggle("list", layout === "list"); });
+  $("#map-box").hidden = layout !== "map";
+  $("#grid").hidden = layout === "map";
+  if (layout === "map") $("#more-btn").hidden = true;
 }
 
 // ------------------------------------------------------------------ item drawer
@@ -913,7 +984,7 @@ document.addEventListener("click", (e) => {
     if ($("#view-favorites").classList.contains("active")) renderFavorites();
     return;
   }
-  const item = t.closest(".card, .row-item, .feed li");
+  const item = t.closest(".card, .row-item, .feed li, .map-pop, .map-pop-row");
   if (item?.dataset.key) openItem(item.dataset.key);
 });
 

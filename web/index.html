@@ -122,10 +122,17 @@
               <button type="button" data-layout="list" aria-pressed="false" title="List">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
+              <button type="button" data-layout="map" aria-pressed="false" title="Map (real estate)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>
+              </button>
             </div>
           </div>
         </div>
         <div class="items grid" id="grid"></div>
+        <div class="map-box" id="map-box" hidden>
+          <div class="map" id="map"></div>
+          <p class="map-note" id="map-note"></p>
+        </div>
         <p class="empty" id="browse-empty" hidden>No items match. Turn a category back on or loosen the filters.</p>
         <div class="pager"><button class="ghost" id="more-btn" hidden>Show more</button></div>
       </div>

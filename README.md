@@ -25,6 +25,7 @@ pg_cron (every 5 min) ──> Edge Function "sweep"
     │    → ok_auctions (status: reg | upcoming | aktiiv | U | offsite | gone), ok_events
     ├─ every run: ok_fix_status() moves reg <-> upcoming by the registration dates
     ├─ every run (~20 s): re-read a few sub-category keyword lists → tags
+    ├─ every run (~12 s): map positions for new real estate (Maa-amet In-ADS)
     └─ rest of the run: work queue (ok_jobs)
          detail page (dates, photos, description) → official notice
          → related notices → cluster case
@@ -59,6 +60,16 @@ About 90% of real estate, vehicles and shares carry a keyword, under half of
 goods. Items without one show as "Other" in their group. Boats (VS) are filed
 under Vehicles in the app.
 
+## Map
+
+Real estate is placed with Maa-amet's free In-ADS gazetteer
+(`inaadress.maaamet.ee/inaadress/gazetteer`): by cadastral code first (the
+parcel itself, `geo = parcel`), then by address with its village or town
+(`address`), then by the village or town alone (`area`, drawn as a dashed
+circle). `geo_at` records each try so misses are not retried. Map tiles (map
+and aerial photo) come from `tiles.maaamet.ee`; Leaflet loads only when the
+map is opened. Other categories have no location on oksjonikeskus.
+
 ## Photos
 
 oksjonikeskus pads every photo to 4:3 with white or black bars baked into the
@@ -82,7 +93,8 @@ that address must be listed in Supabase under Authentication > URL
 Configuration (Site URL / Redirect URLs).
 
 - **Browse**: every listing the site has (ended ones are hidden by default);
-  cards or a sortable list; click a category to hide it; tick kinds within a
+  cards, a sortable list or a map of real estate (map or aerial photo);
+  click a category to hide it; tick kinds within a
   category (apartments, land, cars, claims...); filters for status, county,
   price, drop and times listed. `/` jumps to search.
 - **Item**: photos, facts, price chart, every round linked to its auction and notice.
