@@ -31,7 +31,7 @@
       <button id="theme-btn" class="icon-btn" title="Switch light / dark" aria-label="Switch light or dark theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
       </button>
-      <button id="signin-open" class="ghost small" hidden>Sign in</button>
+      <button id="signin-open" class="ghost small" hidden aria-label="Sign in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.4-3.6 4.2-5.4 7.5-5.4s6.1 1.8 7.5 5.4"/></svg><span>Sign in</span></button>
       <details class="menu" id="account-menu" hidden>
         <summary class="icon-btn" aria-label="Account">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.4-3.6 4.2-5.4 7.5-5.4s6.1 1.8 7.5 5.4"/></svg>
@@ -51,6 +51,9 @@
         <div class="filter-head">
           <h2>Filters</h2>
           <button class="link" id="reset-filters">Reset</button>
+          <button type="button" class="icon-btn only-mobile" id="close-filters" aria-label="Close filters">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
         </div>
         <fieldset class="field">
           <legend>Status</legend>
@@ -96,11 +99,12 @@
             <label><input type="radio" name="rounds" value="5"><span>5+</span></label>
           </div>
         </fieldset>
+        <div class="filters-done only-mobile"><button type="button" class="primary" id="filters-done">Show results</button></div>
       </aside>
+      <div class="filters-scrim" id="filters-scrim" hidden></div>
 
       <div class="results">
         <div class="toolbar">
-          <button class="ghost small only-mobile" id="toggle-filters">Filters</button>
           <div class="cats" id="f-cat" role="group" aria-label="Categories shown">
             <button type="button" data-cat="KI" aria-pressed="true">Real estate <b></b></button>
             <button type="button" data-cat="MS" aria-pressed="true">Vehicles and boats <b></b></button>
@@ -108,6 +112,9 @@
             <button type="button" data-cat="VO" aria-pressed="true">Shares &amp; claims <b></b></button>
           </div>
           <div class="toolbar-right">
+            <button class="ghost small only-mobile" id="toggle-filters">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters
+            </button>
             <span id="result-count" class="muted"></span>
             <select id="f-sort" aria-label="Sort by">
               <option value="new">Newest first</option>

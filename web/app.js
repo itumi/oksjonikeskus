@@ -432,6 +432,7 @@ async function loadResults(reset) {
   box.insertAdjacentHTML("beforeend", data.map(state.layout === "list" ? row : card).join(""));
   state.offset += data.length;
   $("#result-count").textContent = `${state.total.toLocaleString("et-EE")} ${state.total === 1 ? "item" : "items"}`;
+  $("#filters-done").textContent = `Show ${state.total.toLocaleString("et-EE")} ${state.total === 1 ? "item" : "items"}`;
   $("#more-btn").hidden = state.offset >= state.total;
   $("#browse-empty").hidden = state.total > 0;
   box.hidden = state.total === 0;
@@ -467,6 +468,7 @@ async function loadMap(f, ticket) {
   const total = all.count ?? 0;
   state.total = total;
   $("#result-count").textContent = `${total.toLocaleString("et-EE")} ${total === 1 ? "item" : "items"}, ${items.length.toLocaleString("et-EE")} on the map`;
+  $("#filters-done").textContent = `Show ${items.length.toLocaleString("et-EE")} on the map`;
   $("#browse-empty").hidden = true;
   $("#more-btn").hidden = true;
   const approx = items.filter((it) => it.geo === "area").length;
@@ -798,7 +800,8 @@ async function openItem(key) {
     </div>`;
 
   // Photos not measured yet: measure them now, then re-fit.
-  if (cur.okid && images.some((u) => !(u in (cur.crops ?? {})))) {
+  // Measuring photos on demand is for signed-in users; the site check measures them for everyone.
+  if (state.user && cur.okid && images.some((u) => !(u in (cur.crops ?? {})))) {
     const { data: crops } = await db.functions.invoke("crops", { body: { okid: cur.okid } });
     if (crops && drawer.classList.contains("open")) {
       gallery.crops = crops;
@@ -1086,7 +1089,7 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   const open = $("#drawer").classList.contains("open");
-  if (e.key === "Escape") { closeDrawer(); $("#filters").classList.remove("open"); if (!$("#auth").hidden) { state.followAfterSignIn = null; closeSignIn(); } }
+  if (e.key === "Escape") { closeDrawer(); setFiltersOpen(false); if (!$("#auth").hidden) { state.followAfterSignIn = null; closeSignIn(); } }
   if (open && gallery.images?.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft") && e.target.tagName !== "INPUT") {
     showShot(gallery.i + (e.key === "ArrowRight" ? 1 : -1));
   }
@@ -1119,7 +1122,14 @@ $("#reset-filters").addEventListener("click", () => {
   $("#f-sort").value = "new";
   loadResults(true);
 });
-$("#toggle-filters").addEventListener("click", () => $("#filters").classList.toggle("open"));
+// Phone filter panel: opens over the page; closes from ×, the button, the backdrop or Esc.
+function setFiltersOpen(open) {
+  $("#filters").classList.toggle("open", open);
+  $("#filters-scrim").hidden = !open;
+  document.body.classList.toggle("filters-open", open);
+}
+$("#toggle-filters").addEventListener("click", () => setFiltersOpen(!$("#filters").classList.contains("open")));
+["#close-filters", "#filters-done", "#filters-scrim"].forEach((s) => $(s).addEventListener("click", () => setFiltersOpen(false)));
 $("#more-btn").addEventListener("click", () => loadResults(false));
 
 $("#f-county").insertAdjacentHTML("beforeend", COUNTIES.map((c) => `<option value="${c}">${c} maakond</option>`).join(""));

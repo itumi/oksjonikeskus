@@ -2,6 +2,7 @@
 // Leaflet is loaded the first time the map is opened.
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist";
 const TILES = "https://tiles.maaamet.ee/tm/tms/1.0.0";
+const PHONE = matchMedia("(max-width: 760px)").matches;
 const ATTR = '&copy; <a href="https://www.maaruum.ee" target="_blank" rel="noopener">Maa- ja Ruumiamet</a>';
 const ESTONIA = [[57.5, 21.7], [59.75, 28.3]];
 
@@ -27,7 +28,8 @@ function create(el) {
   };
   const saved = localStorage.getItem("ok.mapBase");
   (bases[saved] ?? bases.Map).addTo(map);
-  L.control.layers(bases, null, { collapsed: false, position: "topright" }).addTo(map);
+  // On phones the base switch folds into a button so it doesn't cover the map.
+  L.control.layers(bases, null, { collapsed: PHONE, position: "topright" }).addTo(map);
   map.on("baselayerchange", (e) => localStorage.setItem("ok.mapBase", e.name));
   dots = L.layerGroup().addTo(map);
 }
@@ -44,7 +46,8 @@ export async function showMap(el, items, { style, popup, legend }) {
       const box = L.control({ position: "bottomleft" });
       box.onAdd = () => {
         const d = L.DomUtil.create("details", "map-legend");
-        d.open = localStorage.getItem("ok.mapLegend") !== "closed";
+        const saved = localStorage.getItem("ok.mapLegend");
+        d.open = saved ? saved === "open" : !PHONE;
         d.innerHTML = legend;
         d.addEventListener("toggle", () => localStorage.setItem("ok.mapLegend", d.open ? "open" : "closed"));
         L.DomEvent.disableClickPropagation(d);

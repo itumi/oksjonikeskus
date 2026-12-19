@@ -122,6 +122,8 @@ select { cursor: pointer; }
 }
 .search input:focus { background: var(--panel); border-color: var(--accent); outline: none; }
 .account { display: flex; align-items: center; gap: 6px; }
+#signin-open:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
+#signin-open svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
 .menu { position: relative; }
 .menu-pop {
   position: absolute; right: 0; top: calc(100% + 6px); background: var(--panel); border: 1px solid var(--line);
@@ -371,7 +373,7 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .statusbar a { color: var(--muted); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 40%, transparent); text-underline-offset: 2px; }
 .statusbar a:hover { color: var(--ink); }
 
-.only-mobile { display: none; }
+.only-mobile { display: none !important; }
 
 @media (max-width: 1100px) {
   .list-head, .row-item { grid-template-columns: 30px 80px minmax(0, 1fr) 140px 104px 104px; }
@@ -379,16 +381,51 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
   .row-item .photo { width: 80px; }
 }
 @media (max-width: 760px) {
-  .topbar { flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+  /* Phones: nothing sticks, so the content gets the screen. */
+  body { overflow-x: clip; }
+  .topbar { position: static; flex-wrap: wrap; gap: 8px 4px; padding: 8px 12px 10px; }
   .brand span { display: none; }
-  .search { order: 5; flex-basis: 100%; max-width: none; }
+  .brand { margin-right: 4px; }
+  .tabs button { padding: 7px 9px; }
+  .account { margin-left: auto; gap: 2px; }
+  #notify-btn { display: none; }
+  #signin-open { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-color: transparent; color: var(--muted); }
+  #signin-open[hidden] { display: none; }
+  #signin-open span { display: none; }
+  #signin-open svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .search { order: 5; flex-basis: 100%; max-width: none; margin: 0; }
+  .search input { padding-top: 9px; padding-bottom: 9px; font-size: 16px; } /* 16px stops iPhone zooming in */
   #view-browse.active { display: block; }
-  .filters { position: fixed; inset: 0 auto 0 0; width: 290px; max-height: none; background: var(--panel); z-index: 32; transform: translateX(-100%); transition: transform .2s; border-right: 1px solid var(--line); top: 0; }
+  .only-mobile { display: revert !important; }
+
+  .filters {
+    position: fixed; inset: 0 auto 0 0; width: min(330px, 88vw); max-height: none; top: 0; padding-bottom: 0;
+    background: var(--panel); z-index: 32; transform: translateX(-102%); transition: transform .2s;
+    border-right: 1px solid var(--line); overscroll-behavior: contain; box-shadow: 0 0 40px rgb(0 0 0 / .3);
+  }
   .filters.open { transform: none; }
-  .results { padding: 12px 14px 24px; }
-  .only-mobile { display: inline-block; }
-  .toolbar-right { margin-left: 0; width: 100%; }
-  .toolbar-right select { flex: 1; }
+  .filter-head { align-items: center; gap: 12px; }
+  .filter-head h2 { margin-right: auto; }
+  .filters-done { position: sticky; bottom: 0; margin: auto -18px 0 -20px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)) 20px; background: var(--panel); border-top: 1px solid var(--line); }
+  .filters-done button { width: 100%; padding: 11px; }
+  .filters-scrim { position: fixed; inset: 0; z-index: 31; background: rgb(0 0 0 / .45); }
+  body.filters-open { overflow: hidden; }
+  .filters select, .filters input { font-size: 16px; }
+
+  .results { padding: 12px 12px 20px; }
+  .toolbar { gap: 10px; margin-bottom: 12px; }
+  .cats { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px; padding: 0 12px 2px; scrollbar-width: none; width: calc(100% + 24px); }
+  .cats::-webkit-scrollbar { display: none; }
+  .cats button { flex: none; }
+  .toolbar-right { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
+  #close-filters { display: grid !important; margin-right: -8px; }
+  #toggle-filters { display: inline-flex !important; align-items: center; gap: 6px; }
+  #toggle-filters svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .toolbar-right select { flex: 1; min-width: 0; font-size: 16px; }
+  #result-count { order: 5; flex-basis: 100%; font-size: 13px; }
+  .card .photo { aspect-ratio: 16 / 9; }
+  .items.grid { gap: 12px; }
+  .statusbar { position: static; gap: 4px 14px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .list-head { display: none; }
   .row-item { grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-areas: "ph t p" "ph l p"; row-gap: 2px; }
   .row-item .photo { width: 74px; grid-area: ph; }
@@ -413,6 +450,8 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .map .leaflet-control-layers, .map .map-legend { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: none; font: inherit; font-size: 13px; }
 .map .leaflet-control-layers-base label { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
 .map .leaflet-bar a { background: var(--panel); color: var(--ink); border-color: var(--line); }
+.map .leaflet-control-layers-toggle { width: 36px; height: 36px; background-color: var(--panel); border-radius: 8px; }
+:root[data-theme="dark"] .map .leaflet-control-layers-toggle { background-color: #e8dfd5; filter: invert(1); }
 .map .leaflet-control-attribution { background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--muted); }
 .map .leaflet-control-attribution a { color: var(--accent); }
 .map .leaflet-popup-content-wrapper, .map .leaflet-popup-tip { background: var(--panel); color: var(--ink); box-shadow: 0 6px 24px rgba(0, 0, 0, .28); }
