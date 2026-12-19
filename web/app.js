@@ -455,14 +455,16 @@ function mapStyle(it) {
 function mapLegend() {
   const dot = (stroke, fill, { r = 5, w = 1.5, dash = "", op = 0.85 } = {}) =>
     `<svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle r="${r}" style="stroke:var(${stroke});fill:var(${fill});fill-opacity:${op}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/></svg>`;
+  // Same order, words and dots as the Status filter in the sidebar.
   return `<summary>Legend</summary><ul>
-    <li>${dot("--live", "--live")}Bidding now</li>
     <li>${dot("--accent", "--accent")}Registration open</li>
     <li>${dot("--accent", "--panel")}Upcoming</li>
-    <li>${dot("--muted", "--drop")}Waiting for new price, cheaper than first round</li>
-    <li>${dot("--muted", "--muted")}Waiting for new price, same price</li>
-    <li>${dot("--muted", "--line")}Sold outside auction or ended</li>
-    <li>${dot("--muted", "--muted", { r: 7, w: 2.5 })}Several listings at one spot</li>
+    <li>${dot("--live", "--live")}Bidding now</li>
+    <li>${dot("--muted", "--muted")}Waiting for new price</li>
+    <li class="sub">${dot("--muted", "--drop")}green: cheaper than first round</li>
+    <li>${dot("--muted", "--line")}Sold outside auction</li>
+    <li>${dot("--muted", "--line")}Ended</li>
+    <li class="sep">${dot("--muted", "--muted", { r: 7, w: 2.5 })}Several listings at one spot</li>
     <li>${dot("--muted", "--muted", { r: 6, dash: "3 3", op: 0.15 })}Approximate: village or town only</li>
   </ul>`;
 }
