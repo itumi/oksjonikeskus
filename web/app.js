@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
-import { AT_BASE, OK_BASE, SUPABASE_ANON_KEY, SUPABASE_URL } from "./config.js";
+import { AT_BASE, OK_BASE, SUPABASE_ANON_KEY, SUPABASE_URL } from "./config.js?v=dev";
 
 const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (s, el = document) => el.querySelector(s);
@@ -426,7 +426,7 @@ async function loadMap(f, ticket) {
   sizeMap();
   loadCatCounts(f);
   loadKindCounts(f);
-  const { showMap } = await import("./map.js");
+  const { showMap } = await import("./map.js?v=dev");
   await showMap($("#map"), items, { style: mapStyle, popup: mapPopup, legend: mapLegend() });
 }
 
@@ -646,9 +646,12 @@ function sizeMap() {
   const top = el.getBoundingClientRect().top + scrollY;
   const below = $("#statusbar").offsetHeight + $("#map-note").offsetHeight + 8 + 14;
   el.style.height = `${Math.max(300, innerHeight - top - below)}px`;
-  import("./map.js").then((m) => m.resize());
+  import("./map.js?v=dev").then((m) => m.resize());
 }
 addEventListener("resize", () => sizeMap());
+// The status bar and note fill in later and may wrap; keep the fit.
+const fitObserver = new ResizeObserver(() => sizeMap());
+["#statusbar", "#map-note", ".topbar"].forEach((sel) => document.querySelector(sel) && fitObserver.observe(document.querySelector(sel)));
 
 // ------------------------------------------------------------------ item drawer
 
