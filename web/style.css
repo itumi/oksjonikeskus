@@ -358,8 +358,10 @@ main { flex: 1 0 auto; }
   position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%); z-index: 50;
   background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 9px; font-weight: 600;
 }
-.statusbar { position: sticky; bottom: 0; z-index: 15; display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--muted); padding: 7px var(--gutter); border-top: 1px solid var(--line); background: var(--panel); }
+.statusbar { position: sticky; bottom: 0; z-index: 15; display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--muted); padding: 7px var(--gutter); border-top: 1px solid var(--line); background: var(--panel); }
 .statusbar .warn { color: var(--live); }
+.statusbar a { color: var(--muted); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 40%, transparent); text-underline-offset: 2px; }
+.statusbar a:hover { color: var(--ink); }
 
 .only-mobile { display: none; }
 

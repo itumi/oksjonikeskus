@@ -402,10 +402,19 @@ const MAP_COLS = "item_key,title,status,last_price,first_price,drop_pct,rounds,l
 const MAP_ORDER = { gone: 0, offsite: 1, U: 2, upcoming: 3, reg: 4, aktiiv: 5 };
 
 async function loadMap(f, ticket) {
-  const [all, placed] = await Promise.all([
+  // The API returns at most 1000 rows per request, so read the dots in pages.
+  const page = (from) => applyFilters(db.from("ok_items").select(MAP_COLS), f).not("lat", "is", null)
+    .order("item_key").range(from, from + 999);
+  const [all, first] = await Promise.all([
     applyFilters(db.from("ok_items").select("item_key", { count: "exact", head: true }), f),
-    applyFilters(db.from("ok_items").select(MAP_COLS), f).not("lat", "is", null).limit(5000),
+    page(0),
   ]);
+  const placed = { error: first.error, data: first.data ?? [] };
+  for (let from = 1000; !placed.error && placed.data.length === from && from < 10000; from += 1000) {
+    const more = await page(from);
+    placed.error = more.error;
+    placed.data.push(...(more.data ?? []));
+  }
   if (ticket !== loadResults.ticket) return;
   state.loading = false;
   if (placed.error) {
@@ -959,6 +968,13 @@ function notify(key, title, body) {
   n.onclick = () => { window.focus(); openItem(key); };
 }
 
+// The deploy stamps app.js?v=<commit>; locally it is "dev".
+const VERSION = new URL(import.meta.url).searchParams.get("v") ?? "dev";
+function versionLink() {
+  return VERSION === "dev" ? `<span>Version: local</span>`
+    : `<a href="https://github.com/itumi/oksjonikeskus-tracker/commit/${esc(VERSION)}" target="_blank" rel="noopener">Version ${esc(VERSION.slice(0, 7))}</a>`;
+}
+
 async function loadStatus() {
   const { data } = await db.rpc("ok_status");
   if (!data) return;
@@ -969,7 +985,7 @@ async function loadStatus() {
   ];
   if (data.jobs_left > 0) parts.push(`Collecting price history: ${Number(data.jobs_left).toLocaleString("et-EE")} pages to read`);
   $("#statusbar").innerHTML = parts.map((p) => `<span>${esc(p)}</span>`).join("") +
-    (data.errors > 0 ? `<span class="warn">${data.errors} errors in the last check</span>` : "");
+    (data.errors > 0 ? `<span class="warn">${data.errors} errors in the last check</span>` : "") + versionLink();
 }
 
 // ------------------------------------------------------------------ wiring
