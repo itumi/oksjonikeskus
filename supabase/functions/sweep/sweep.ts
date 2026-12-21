@@ -8,6 +8,7 @@ import {
 } from "./parse.ts";
 import { clusterCase } from "./cluster.ts";
 import { county } from "./county.ts";
+import { copyPhotos } from "./copies.ts";
 import { cropThumbs } from "./crops.ts";
 import { scanTags } from "./tags.ts";
 import { geocode } from "./geo.ts";
@@ -101,6 +102,12 @@ export async function run(db: SupabaseClient, opts: { deadline: number; forceSwe
     } catch (e) {
       stats.errors.push(`geo: ${String(e).slice(0, 200)}`);
     }
+    // Photos of followed listings that we have no copy of yet.
+    try {
+      await must(db.rpc("ok_queue_copies"), "queue copies");
+    } catch (e) {
+      stats.errors.push(`copies: ${String(e).slice(0, 200)}`);
+    }
     await workQueue(db, opts.deadline, stats, initializedAt);
   } catch (e) {
     stats.errors.push(String(e));
@@ -113,6 +120,10 @@ export async function run(db: SupabaseClient, opts: { deadline: number; forceSwe
 }
 
 // ---------------------------------------------------------------- full sweep
+
+interface Known {
+  okid: number; status: string; list_price: number | null; item_key: string; title: string; thumb: string | null;
+}
 
 async function sweep(db: SupabaseClient, firstRun: boolean) {
   const seen = new Map<number, ListItem & { category: string }>();
@@ -135,22 +146,22 @@ async function sweep(db: SupabaseClient, firstRun: boolean) {
   if (seen.size < MIN_LISTINGS) throw new Error(`only ${seen.size} listings found; skipping sweep`);
 
   // Everything we think is still listed, plus anything just seen.
-  const known = new Map<number, { okid: number; status: string; list_price: number | null; item_key: string; title: string }>();
+  const known = new Map<number, Known>();
   for (let from = 0;; from += 1000) {
     const rows = await must(
-      db.from("ok_auctions").select("okid,status,list_price,item_key,title").neq("status", "gone")
+      db.from("ok_auctions").select("okid,status,list_price,item_key,title,thumb").neq("status", "gone")
         .order("okid").range(from, from + 999),
       "load auctions",
-    ) as { okid: number; status: string; list_price: number | null; item_key: string; title: string }[];
+    ) as Known[];
     rows.forEach((r) => known.set(r.okid, r));
     if (rows.length < 1000) break;
   }
   const missingIds = [...seen.keys()].filter((id) => !known.has(id));
   for (const ids of chunks(missingIds, 300)) {
     const rows = await must(
-      db.from("ok_auctions").select("okid,status,list_price,item_key,title").in("okid", ids),
+      db.from("ok_auctions").select("okid,status,list_price,item_key,title,thumb").in("okid", ids),
       "load gone",
-    ) as { okid: number; status: string; list_price: number | null; item_key: string; title: string }[];
+    ) as Known[];
     rows.forEach((r) => known.set(r.okid, r));
   }
 
@@ -193,6 +204,9 @@ async function sweep(db: SupabaseClient, firstRun: boolean) {
     if (priceChanged) {
       events.push({ item_key: k.item_key, okid: it.okid, kind: "price", old_value: String(k.list_price), new_value: String(it.price) });
     }
+    // When a round ends (and when the seller swaps photos) the site re-saves its
+    // photos under new addresses and the old ones stop working.
+    if (it.thumb && it.thumb !== k.thumb) jobs.push({ kind: "photos", key: String(it.okid), priority: 3 });
     if (statusChanged || priceChanged) touched.add(k.item_key);
     updates.push(row);
   }
@@ -214,6 +228,8 @@ async function sweep(db: SupabaseClient, firstRun: boolean) {
   for (const g of groups.values()) {
     for (const c of chunks(g, 500)) await must(db.from("ok_auctions").upsert(c, { onConflict: "okid" }), "update auctions");
   }
+  // Their photos disappear from the site: switch to our copies.
+  if (gone.length) await must(db.rpc("ok_use_copies", { okids: gone.map((k) => k.okid) }), "use copies");
   if (!firstRun) for (const c of chunks(events, 500)) await must(db.from("ok_events").insert(c), "events");
   for (const c of chunks(jobs, 500)) {
     await must(db.from("ok_jobs").upsert(c, { onConflict: "kind,key", ignoreDuplicates: true }), "jobs");
@@ -238,6 +254,8 @@ async function workQueue(db: SupabaseClient, deadline: number, stats: RunStats, 
       if (Date.now() >= deadline) return;
       try {
         const done = job.kind === "detail" ? await doDetail(db, Number(job.key))
+          : job.kind === "photos" ? await doPhotos(db, Number(job.key))
+          : job.kind === "copy" ? await copyPhotos(db, Number(job.key), deadline)
           : job.kind === "notice" ? await doNotice(db, Number(job.key))
           : job.kind === "cluster" ? await doCluster(db, job.key, initializedAt)
           : true;
@@ -291,6 +309,16 @@ async function doDetail(db: SupabaseClient, okid: number): Promise<boolean> {
   if (d.notice_no) await enqueue(db, [{ kind: "notice", key: String(d.notice_no), priority: 2 }]);
   await must(db.rpc("ok_fix_status", { only_okids: [okid] }), "fix status");
   await must(db.rpc("ok_refresh_items", { keys: [row.item_key] }), "refresh");
+  return true;
+}
+
+// Re-read only the photo addresses. The page of an ended round no longer has its
+// price, dates and description, so doDetail would erase those.
+async function doPhotos(db: SupabaseClient, okid: number): Promise<boolean> {
+  const { status, text } = await fetchText(`${OK_BASE}/oksjon/view/?okid=${okid}`);
+  if (status !== 200) return true;
+  const { images } = parseDetail(okid, text);
+  if (images.length) await must(db.from("ok_auctions").update({ images }).eq("okid", okid), "save photos");
   return true;
 }
 

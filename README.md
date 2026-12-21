@@ -80,6 +80,13 @@ The app then crops to the measured area and shows the picture on the theme's
 backdrop instead of the bars. Some `.jpg` files are really PNGs: decoding sniffs
 the bytes.
 
+oksjonikeskus re-saves a listing's photos under new addresses when its round
+ends (the sweep re-reads them, `photos` jobs) and deletes them once the listing
+leaves the site. Listings that anyone follows therefore get their photos copied
+to the public Storage bucket `photos` (`copy` jobs, about 0.5 MB per photo);
+when the listing leaves the site it switches to the copies. Copies stay when
+the item is unfollowed.
+
 ## Use it
 
 Online: **https://itumi.github.io/oksjonikeskus/** (GitHub Pages,
