@@ -737,7 +737,11 @@ async function openItem(key) {
   const text = `${cur.description ?? ""} ${notice?.body ?? ""}`;
   const cadastral = cur.cadastral ?? text.match(/\b\d{5}:\d{3}:\d{4}\b/)?.[0];
   const regPart = cur.reg_part ?? text.match(/(?:registrios\S*\s+(?:nr\.?\s*)?|kinnistu\S*\s+nr\.?\s*)(\d{3,9})\b/i)?.[1];
-  const images = cur.images?.length ? cur.images : it.thumb ? [it.thumb] : [];
+  // A relisted round can come without photos: show the newest earlier round's.
+  const earlier = cur.images?.length ? null
+    : [...(auctions ?? [])].filter((a) => a.okid !== it.latest_okid && a.images?.length).sort((a, b) => b.okid - a.okid)[0];
+  const photoSrc = earlier ?? cur;
+  const images = photoSrc.images?.length ? photoSrc.images : it.thumb ? [it.thumb] : [];
 
   drawer.innerHTML = `
     <div class="drawer-top">
@@ -747,7 +751,8 @@ async function openItem(key) {
       <button class="ghost small" data-close>Close</button>
     </div>
     <div class="drawer-body">
-      ${images.length ? gallery(images, cur.crops ?? {}) : ""}
+      ${images.length ? gallery(images, photoSrc.crops ?? {}) : ""}
+      ${earlier ? `<p class="muted" style="margin:0;font-size:13px">This listing has no photos. These are from an earlier round.</p>` : ""}
       <div>
         <h2>${esc(it.title)}</h2>
         <div class="headline">
@@ -802,8 +807,8 @@ async function openItem(key) {
 
   // Photos not measured yet: measure them now, then re-fit.
   // Measuring photos on demand is for signed-in users; the site check measures them for everyone.
-  if (state.user && cur.okid && images.some((u) => !(u in (cur.crops ?? {})))) {
-    const { data: crops } = await db.functions.invoke("crops", { body: { okid: cur.okid } });
+  if (state.user && photoSrc.okid && images.some((u) => !(u in (photoSrc.crops ?? {})))) {
+    const { data: crops } = await db.functions.invoke("crops", { body: { okid: photoSrc.okid } });
     if (crops && drawer.classList.contains("open")) {
       gallery.crops = crops;
       $$("#drawer img[data-src0]").forEach((img) => {
